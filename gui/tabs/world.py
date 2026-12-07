@@ -8,6 +8,59 @@ from preview.map import MapPreviewCache
 from utilities.functions import parse_weather_to_dict, parse_weather_to_carla
 from utilities.map_names import visible_map_names
 
+
+class WeatherSpinbox(tk.Spinbox):
+    def __init__(self, parent, minimum, maximum, increment):
+        self.minimum = minimum
+        self.maximum = maximum
+        self.step = increment
+        self._value = minimum
+        self._display_value = None
+        super().__init__(
+            parent, from_=minimum, to=maximum, increment=0,
+            font=("Arial", 10), width=20,
+        )
+        # Tk still handles arrow bindings and repeat. Step the unrounded
+        # value in the command, including increments smaller than 0.001.
+        self.configure(
+            command=(self.register(self._step), "%d"),
+            validate="key",
+            validatecommand=self.register(self._mark_edited),
+        )
+        self.bind("<FocusOut>", self._commit)
+
+    def set_value(self, value):
+        self._value = value
+        display_value = f"{value:.3f}"
+        self.tk.call(self._w, "set", display_value)
+        self._display_value = display_value
+
+    def _mark_edited(self):
+        self._display_value = None
+        return True
+
+    def get_value(self):
+        text = self.get()
+        if text == self._display_value:
+            return self._value
+        return self.tk.getdouble(text)
+
+    def _commit(self, _event):
+        try:
+            value = self.get_value()
+        except tk.TclError:
+            return
+        self.set_value(value)
+
+    def _step(self, direction):
+        try:
+            step = self.step if direction == "up" else -self.step
+            value = self.get_value() + step
+        except tk.TclError:
+            value = self.minimum
+        self.set_value(min(self.maximum, max(self.minimum, value)))
+
+
 class CustomWorldAndWeatherFrame(tk.Frame):
     def __init__(self, parent, controller):
         super().__init__(parent)
@@ -54,8 +107,9 @@ class CustomWorldAndWeatherFrame(tk.Frame):
             padding=(12, 8)
         )
         self.weather_control_frame.pack(expand=1, fill="both", padx=18, pady=(6, 12))
-        self._weather_variables_definition()
+        self.weather_presets_data = self.database.weather_presets
         self._weather_control_frame_setup()
+        self.reset_weather()
 
     def _world_control_frame_setup(self):
         heading = tk.Label(self.world_control_frame_selection, text="World Control", bg=self.default_color,
@@ -91,60 +145,15 @@ class CustomWorldAndWeatherFrame(tk.Frame):
         self.world_control_frame_image.grid_columnconfigure(0, weight=1)
         self.world_control_frame_image.grid_rowconfigure(0, weight=1)
 
-    def _weather_variables_definition(self):
-        weather = self.database.actual_weather_data
-
-        self.weather_presets_data = self.database.weather_presets
-        self.cloudiness_var = tk.DoubleVar(value=weather["cloudiness"])
-        self.precipitation_var = tk.DoubleVar(value=weather["precipitation"])
-        self.precipitation_deposits_var = tk.DoubleVar(value=weather["precipitation_deposits"])
-        self.wind_intensity_var = tk.DoubleVar(value=weather["wind_intensity"])
-        self.sun_azimuth_angle_var = tk.DoubleVar(value=weather["sun_azimuth_angle"])
-        self.sun_altitude_angle_var = tk.DoubleVar(value=weather["sun_altitude_angle"])
-        self.fog_density_var = tk.DoubleVar(value=weather["fog_density"])
-        self.fog_distance_var = tk.DoubleVar(value=weather["fog_distance"])
-        self.fog_falloff_var = tk.DoubleVar(value=weather["fog_falloff"])
-        self.wetness_var = tk.DoubleVar(value=weather["wetness"])
-        self.scattering_intensity_var = tk.DoubleVar(value=weather["scattering_intensity"])
-        self.mie_scattering_scale_var = tk.DoubleVar(value=weather["mie_scattering_scale"])
-        self.rayleigh_scattering_scale_var = tk.DoubleVar(value=weather["rayleigh_scattering_scale"])
-        self.dust_storm_var = tk.DoubleVar(value=weather["dust_storm"])
-
     def reset_weather(self):
         with self.database.lock:
             weather = dict(self.database.actual_weather_data or {})
-        if not weather:
-            return
+        if weather:
+            self._show_weather(weather)
 
-        self.cloudiness_var.set(0.0)
-        self.precipitation_var.set(0.0)
-        self.precipitation_deposits_var.set(0.0)
-        self.wind_intensity_var.set(0.0)
-        self.sun_azimuth_angle_var.set(0.0)
-        self.sun_altitude_angle_var.set(0.0)
-        self.fog_density_var.set(0.0)
-        self.fog_distance_var.set(0.0)
-        self.fog_falloff_var.set(0.0)
-        self.wetness_var.set(0.0)
-        self.scattering_intensity_var.set(0.0)
-        self.mie_scattering_scale_var.set(0.0)
-        self.rayleigh_scattering_scale_var.set(0.0)
-        self.dust_storm_var.set(0.0)
-
-        self.cloudiness_var.set(value=weather["cloudiness"])
-        self.precipitation_var.set(value=weather["precipitation"])
-        self.precipitation_deposits_var.set(value=weather["precipitation_deposits"])
-        self.wind_intensity_var.set(value=weather["wind_intensity"])
-        self.sun_azimuth_angle_var.set(value=weather["sun_azimuth_angle"])
-        self.sun_altitude_angle_var.set(value=weather["sun_altitude_angle"])
-        self.fog_density_var.set(value=weather["fog_density"])
-        self.fog_distance_var.set(value=weather["fog_distance"])
-        self.fog_falloff_var.set(value=weather["fog_falloff"])
-        self.wetness_var.set(value=weather["wetness"])
-        self.scattering_intensity_var.set(value=weather["scattering_intensity"])
-        self.mie_scattering_scale_var.set(value=weather["mie_scattering_scale"])
-        self.rayleigh_scattering_scale_var.set(value=weather["rayleigh_scattering_scale"])
-        self.dust_storm_var.set(value=weather["dust_storm"])
+    def _show_weather(self, weather):
+        for name, spinbox in self.weather_fields.items():
+            spinbox.set_value(weather[name])
 
     def _weather_control_frame_setup(self):
         heading = tk.Label(
@@ -156,17 +165,19 @@ class CustomWorldAndWeatherFrame(tk.Frame):
         )
         heading.grid(row=0, column=0, columnspan=3, sticky="w", padx=8, pady=(2, 6))
 
+        preset_frame = ttk.Frame(self.weather_control_frame, style="new.TFrame")
+        preset_frame.grid(row=1, column=0, columnspan=3, sticky="w", padx=8, pady=(0, 6))
         preset_label = tk.Label(
-            self.weather_control_frame,
+            preset_frame,
             text="Custom Presets",
             bg=self.default_color,
             fg=self.text_color,
             font=("Arial", 10, "bold")
         )
-        preset_label.grid(row=1, column=0, sticky="w", padx=(8, 6), pady=(0, 6))
+        preset_label.pack(side="left", padx=(0, 6))
         self.selected_weather_preset = tk.StringVar()
         select_weather_preset_combobox = ttk.Combobox(
-            self.weather_control_frame,
+            preset_frame,
             width=27,
             textvariable=self.selected_weather_preset
         )
@@ -174,41 +185,40 @@ class CustomWorldAndWeatherFrame(tk.Frame):
         select_weather_preset_combobox["values"] = weather_preset_names
         if weather_preset_names:
             select_weather_preset_combobox.current(0)
-        select_weather_preset_combobox.grid(row=1, column=1, sticky="w", padx=(0, 8), pady=(0, 6))
+        select_weather_preset_combobox.pack(side="left")
         select_weather_preset_combobox.bind("<<ComboboxSelected>>", self.update_weather_variables)
 
         weather_columns = (
             (
-                ("Cloudiness (0-100)", self.cloudiness_var, 0, 100, 0.1),
-                ("Precipitation Deposits (0-100)", self.precipitation_deposits_var, 0, 100, 0.1),
-                ("Sun Azimuth Angle (0-360)", self.sun_azimuth_angle_var, 0, 360, 0.1),
-                ("Fog Density (0-100)", self.fog_density_var, 0, 100, 0.1),
-                ("Fog Falloff (>0)", self.fog_falloff_var, 0, 1e12, 0.00001),
+                ("Cloudiness (0-100)", "cloudiness", 0, 100, 0.1),
+                ("Precipitation Deposits (0-100)", "precipitation_deposits", 0, 100, 0.1),
+                ("Sun Azimuth Angle (0-360)", "sun_azimuth_angle", 0, 360, 0.1),
+                ("Fog Density (0-100)", "fog_density", 0, 100, 0.1),
+                ("Fog Falloff (>0)", "fog_falloff", 0, 1e12, 0.00001),
             ),
             (
-                ("Precipitation (0-100)", self.precipitation_var, 0, 100, 0.1),
-                ("Wind Intensity (0-100)", self.wind_intensity_var, 0, 100, 0.1),
-                ("Sun Altitude (-90-90)", self.sun_altitude_angle_var, -90, 90, 0.1),
-                ("Fog Distance (>0)", self.fog_distance_var, 0, 1e12, 0.0001),
-                ("Wetness (0-100)", self.wetness_var, 0, 100, 0.1),
+                ("Precipitation (0-100)", "precipitation", 0, 100, 0.1),
+                ("Wind Intensity (0-100)", "wind_intensity", 0, 100, 0.1),
+                ("Sun Altitude (-90-90)", "sun_altitude_angle", -90, 90, 0.1),
+                ("Fog Distance (>0)", "fog_distance", 0, 1e12, 0.0001),
+                ("Wetness (0-100)", "wetness", 0, 100, 0.1),
             ),
             (
-                ("Scattering Intensity (>0)", self.scattering_intensity_var, 0, 1e9, 0.000001),
-                ("Mie Scattering Scale (>0)", self.mie_scattering_scale_var, 0, 1e9, 0.0001),
-                ("Rayleigh Scattering Scale (>0)", self.rayleigh_scattering_scale_var, 0, 1e9, 0.001),
-                ("Dust Storm (0-100)", self.dust_storm_var, 0, 100, 0.1),
+                ("Scattering Intensity (>0)", "scattering_intensity", 0, 1e9, 0.000001),
+                ("Mie Scattering Scale (>0)", "mie_scattering_scale", 0, 1e9, 0.0001),
+                ("Rayleigh Scattering Scale (>0)", "rayleigh_scattering_scale", 0, 1e9, 0.001),
+                ("Dust Storm (0-100)", "dust_storm", 0, 100, 0.1),
             ),
-            (
-
-            ),
+            (),
         )
 
+        self.weather_fields = {}
         for column, weather_items in enumerate(weather_columns):
             column_frame = ttk.Frame(self.weather_control_frame, style="new.TFrame")
             column_frame.grid(row=2, column=column, sticky="new", padx=8, pady=(0, 4))
             column_frame.grid_columnconfigure(0, weight=1)
 
-            for item_index, (label_text, variable, minimum, maximum, increment) in enumerate(weather_items):
+            for item_index, (label_text, name, minimum, maximum, increment) in enumerate(weather_items):
                 row = item_index * 2
                 label = tk.Label(
                     column_frame,
@@ -218,16 +228,9 @@ class CustomWorldAndWeatherFrame(tk.Frame):
                     font=("Arial", 10)
                 )
                 label.grid(row=row, column=0, sticky="w", pady=(4, 0))
-                spinbox = tk.Spinbox(
-                    column_frame,
-                    from_=minimum,
-                    to=maximum,
-                    increment=increment,
-                    textvariable=variable,
-                    font=("Arial", 10),
-                    width=20
-                )
+                spinbox = WeatherSpinbox(column_frame, minimum, maximum, increment)
                 spinbox.grid(row=row + 1, column=0, sticky="ew", pady=(0, 2))
+                self.weather_fields[name] = spinbox
 
         button_frame = ttk.Frame(self.weather_control_frame, style="new.TFrame")
         button_frame.grid(row=3, column=0, columnspan=3, sticky="e", padx=8, pady=(4, 2))
@@ -251,40 +254,18 @@ class CustomWorldAndWeatherFrame(tk.Frame):
 
     def update_weather_variables(self, event):
         new_weather_preset = self.weather_presets_data[self.selected_weather_preset.get()]
-        weather_data = parse_weather_to_dict(new_weather_preset)
+        self._show_weather(parse_weather_to_dict(new_weather_preset))
 
-        self.cloudiness_var.set(weather_data["cloudiness"])
-        self.precipitation_var.set(weather_data["precipitation"])
-        self.precipitation_deposits_var.set(weather_data["precipitation_deposits"])
-        self.wind_intensity_var.set(weather_data["wind_intensity"])
-        self.sun_azimuth_angle_var.set(weather_data["sun_azimuth_angle"])
-        self.sun_altitude_angle_var.set(weather_data["sun_altitude_angle"])
-        self.fog_density_var.set(weather_data["fog_density"])
-        self.fog_distance_var.set(weather_data["fog_distance"])
-        self.fog_falloff_var.set(weather_data["fog_falloff"])
-        self.wetness_var.set(weather_data["wetness"])
-        self.scattering_intensity_var.set(weather_data["scattering_intensity"])
-        self.mie_scattering_scale_var.set(weather_data["mie_scattering_scale"])
-        self.rayleigh_scattering_scale_var.set(weather_data["rayleigh_scattering_scale"])
-        self.dust_storm_var.set(weather_data["dust_storm"])
-        
     def _apply_weather_data(self):
-        weather_dict = {}
-        weather_dict["cloudiness"] = self.cloudiness_var.get()
-        weather_dict["precipitation"] = self.precipitation_var.get()
-        weather_dict["wind_intensity"] = self.wind_intensity_var.get()
-        weather_dict["precipitation_deposits"] = self.precipitation_deposits_var.get()
-        weather_dict["sun_azimuth_angle"] = self.sun_azimuth_angle_var.get()
-        weather_dict["sun_altitude_angle"] = self.sun_altitude_angle_var.get()
-        weather_dict["fog_density"] = self.fog_density_var.get()
-        weather_dict["fog_distance"] = self.fog_distance_var.get()
-        weather_dict["fog_falloff"] = self.fog_falloff_var.get()
-        weather_dict["wetness"] = self.wetness_var.get()
-        weather_dict["scattering_intensity"] = self.scattering_intensity_var.get()
-        weather_dict["mie_scattering_scale"] = self.mie_scattering_scale_var.get()
-        weather_dict["rayleigh_scattering_scale"] = self.rayleigh_scattering_scale_var.get()
-        weather_dict["dust_storm"] = self.dust_storm_var.get()
-
+        try:
+            weather_dict = {
+                name: spinbox.get_value()
+                for name, spinbox in self.weather_fields.items()
+            }
+        except tk.TclError:
+            messagebox.showerror("Weather Control", "Enter a number in every weather field.", parent=self)
+            return
+        self._show_weather(weather_dict)
         self.carla.change_weather(parse_weather_to_carla(weather_dict))
 
     def update_image(self, event):

@@ -6,10 +6,10 @@ from unittest.mock import Mock, patch
 
 from core.controller import CarlaController
 from core.state_store import DataStorage
-from models.scenarios import ActorCategory
+from models.world_configurations import ActorCategory
 from movement.vehicle import AUTOPILOT_DESTINATION, AUTOPILOT_FREE_ROAM
 from movement import runtime as movement_runtime_module
-from scenarios.loader import ScenarioLoader
+from world_configurations.loader import ConfigurationLoader
 from services.world import WorldService
 
 
@@ -477,7 +477,7 @@ class TrafficManagerLifecycleTests(unittest.TestCase):
         self.assertIsNone(second.traffic_manager)
         self.assertIsNone(second.traffic_manager_world_id)
 
-    def test_scenario_map_change_installs_new_world_identity(self):
+    def test_configuration_map_change_installs_new_world_identity(self):
         controller = object.__new__(CarlaController)
         new_library = SimpleNamespace(filter=lambda _pattern: [])
         new_map = SimpleNamespace(
@@ -493,7 +493,7 @@ class TrafficManagerLifecycleTests(unittest.TestCase):
         )
         controller.database = SimpleNamespace(
             lock=threading.Lock(),
-            scenario_event_queue=SimpleNamespace(put=Mock()),
+            configuration_event_queue=SimpleNamespace(put=Mock()),
             sensor_event_queue=SimpleNamespace(put=Mock()),
             actors_db=SimpleNamespace(clear=Mock()),
             sensors_db=SimpleNamespace(clear=Mock()),
@@ -520,7 +520,7 @@ class TrafficManagerLifecycleTests(unittest.TestCase):
             }),
             settings_changed=Mock(),
         )
-        controller.scenario_manager = SimpleNamespace(loader=ScenarioLoader())
+        controller.configuration_manager = SimpleNamespace(loader=ConfigurationLoader())
         controller.world_service = WorldService()
         controller.shutdown_event = Mock()
         controller.shutdown_event.wait.return_value = False
@@ -543,7 +543,7 @@ class TrafficManagerLifecycleTests(unittest.TestCase):
         controller.sensor_status_errors = {99: "old"}
 
         with patch(
-            "scenarios.runtime.parse_weather_to_dict",
+            "world_configurations.runtime.parse_weather_to_dict",
             return_value={"cloudiness": 0.0},
         ):
             world, library, _maps, _version = (

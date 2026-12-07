@@ -7,14 +7,14 @@ from unittest import mock
 from gui.application import Manager
 from core.controller import CarlaController
 from core.state_store import DataStorage
-from models.scenarios import ActorCategory, ActorOwnership
-from scenarios.cleaner import (
+from models.world_configurations import ActorCategory, ActorOwnership
+from world_configurations.cleaner import (
     ClearMode,
     StaleClearPlanError,
     WorldCleaner,
     WorldClearReport,
 )
-from scenarios.synchronization import WorldSynchronizer
+from world_configurations.synchronization import WorldSynchronizer
 
 
 class FakeTransform:
@@ -368,16 +368,16 @@ class WorldCleanerTests(unittest.TestCase):
 class ControllerClearTests(unittest.TestCase):
     def make_controller(self):
         controller = object.__new__(CarlaController)
-        controller.scenario_operation_lock = threading.Lock()
-        controller.scenario_operation_pending = False
-        controller.scenario_operation_kind = None
+        controller.configuration_operation_lock = threading.Lock()
+        controller.configuration_operation_pending = False
+        controller.configuration_operation_kind = None
         controller.active_clear_plan = None
         controller.clear_execution_queued = False
         controller.shutdown_event = threading.Event()
         controller.running = True
         controller.command_queue = mock.MagicMock()
         controller.database = SimpleNamespace(
-            scenario_event_queue=queue.Queue()
+            configuration_event_queue=queue.Queue()
         )
         controller.thread = None
         return controller
@@ -389,13 +389,13 @@ class ControllerClearTests(unittest.TestCase):
             "prepare_clear_world", "managed"
         ))
         self.assertFalse(
-            controller.save_scenario("Scenario", "scenario.json", "json")
+            controller.save_configuration("Scenario", "scenario.json", "json")
         )
 
     def test_execute_requires_matching_one_time_token(self):
         controller = self.make_controller()
         plan = SimpleNamespace(token="token", mode="managed", planned_count=1)
-        controller.scenario_operation_pending = True
+        controller.configuration_operation_pending = True
         controller.active_clear_plan = plan
 
         self.assertFalse(controller.execute_clear_world("wrong"))
@@ -404,7 +404,7 @@ class ControllerClearTests(unittest.TestCase):
 
     def test_disconnect_invalidates_waiting_plan(self):
         controller = self.make_controller()
-        controller.scenario_operation_pending = True
+        controller.configuration_operation_pending = True
         controller.active_clear_plan = SimpleNamespace(
             token="token", mode="managed", planned_count=2
         )
@@ -412,14 +412,14 @@ class ControllerClearTests(unittest.TestCase):
         controller.shutdown()
 
         self.assertIsNone(controller.active_clear_plan)
-        self.assertFalse(controller.scenario_operation_pending)
-        status, report = controller.database.scenario_event_queue.get_nowait()
+        self.assertFalse(controller.configuration_operation_pending)
+        status, report = controller.database.configuration_event_queue.get_nowait()
         self.assertEqual("world_clear_completed", status)
         self.assertEqual("cancelled", report["status"])
 
     def test_map_change_is_rejected_while_plan_waits(self):
         controller = self.make_controller()
-        controller.scenario_operation_pending = True
+        controller.configuration_operation_pending = True
         controller.world_changed_event = threading.Event()
         controller.database.world_changed = False
         controller.database.world_change_error = None
@@ -489,7 +489,7 @@ class GuiClearTests(unittest.TestCase):
         manager = object.__new__(Manager)
         frame = mock.MagicMock()
         manager.main_view = SimpleNamespace(
-            simulation_control_frame=SimpleNamespace(scenario_frame=frame)
+            simulation_control_frame=SimpleNamespace(configuration_frame=frame)
         )
         manager.carla = mock.MagicMock()
         manager.movement_control = mock.MagicMock()
@@ -519,7 +519,7 @@ class GuiClearTests(unittest.TestCase):
         manager = object.__new__(Manager)
         frame = mock.MagicMock()
         manager.main_view = SimpleNamespace(
-            simulation_control_frame=SimpleNamespace(scenario_frame=frame)
+            simulation_control_frame=SimpleNamespace(configuration_frame=frame)
         )
         manager.carla = mock.MagicMock()
         manager.movement_control = mock.MagicMock()
@@ -554,9 +554,9 @@ class GuiClearTests(unittest.TestCase):
         manager.connected = True
         manager.disconnecting = False
         manager.closing = False
-        manager.scenario_clearing = True
-        manager.database = SimpleNamespace(scenario_event_queue=queue.Queue())
-        manager.database.scenario_event_queue.put((
+        manager.configuration_clearing = True
+        manager.database = SimpleNamespace(configuration_event_queue=queue.Queue())
+        manager.database.configuration_event_queue.put((
             "world_clear_completed",
             {
                 "status": "success",
@@ -568,7 +568,7 @@ class GuiClearTests(unittest.TestCase):
         ))
         frame = mock.MagicMock()
         simulation_frame = mock.MagicMock()
-        simulation_frame.scenario_frame = frame
+        simulation_frame.configuration_frame = frame
         connection_frame = mock.MagicMock()
         dashboard_frame = mock.MagicMock()
         manager.main_view = SimpleNamespace(
@@ -580,9 +580,9 @@ class GuiClearTests(unittest.TestCase):
         )
         manager._refresh_actor_tables = mock.MagicMock()
 
-        manager._check_scenario_events()
+        manager._check_configuration_events()
 
-        self.assertFalse(manager.scenario_clearing)
+        self.assertFalse(manager.configuration_clearing)
         frame.show_clear_report.assert_called_once()
         manager._refresh_actor_tables.assert_called_once_with()
         simulation_frame.set_external_busy.assert_called_once_with(False)

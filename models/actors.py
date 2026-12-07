@@ -2,8 +2,8 @@ import uuid
 
 import carla
 
-from scenarios.classifier import ActorClassifier
-from models.scenarios import (
+from world_configurations.classifier import ActorClassifier
+from models.world_configurations import (
     ActorCategory,
     ActorOrigin,
     ActorOwnership,
@@ -175,7 +175,7 @@ class ActorInfo:
         string = ""
         string += f"Actor Info Object defined as {self.user_name}\n"
         string += f"Carla ID: {self.carla_id}\n"
-        string += f"Scenario ID: {self.scenario_id}\n"
+        string += f"Configuration ID: {self.scenario_id}\n"
         string += f"Type ID: {self.type_id}\n"
         string += f"Is Active: {self.is_active}\n"
         string += f"Is Alive: {self.is_alive}\n"

@@ -16,7 +16,7 @@ CARLA_SIMULATOR_MANAGER/
 │   └── widgets/                 # współdzielone komponenty
 ├── movement/                    # sterowanie ruchem
 ├── simulation/                  # sterowanie symulacją i dashboard
-├── scenarios/                   # zapis, odczyt i synchronizacja scenariuszy
+├── world_configurations/        # zapis, odczyt i synchronizacja konfiguracji
 ├── preview/                     # podglądy, bufory i mapy
 ├── resources/                   # zasoby dostarczane i legacy cache do odczytu
 ├── utilities/                   # współdzielone funkcje pomocnicze
@@ -43,7 +43,6 @@ CARLA_SIMULATOR_MANAGER/
 | `requirements.txt` | Krótka lista zgodności runtime dla użytkowników pip. |
 | `CHANGELOG.md` | Historia zmian projektu. |
 | `WORKFLOW.md` | Informacje o przyjętym workflow. |
-| `tester_function.ipynb` | Pomocniczy notebook istniejący w repozytorium. |
 
 ## `core/` — infrastruktura aplikacji
 
@@ -61,7 +60,7 @@ CARLA_SIMULATOR_MANAGER/
 | Plik | Odpowiedzialność |
 |---|---|
 | `actors.py` | `ActorInfo` i `SensorInfo` wraz z metadanymi ownership. |
-| `scenarios.py` | Modele, enumy i struktury dokumentu scenariusza. |
+| `world_configurations.py` | Modele, enumy i struktury dokumentu konfiguracji świata. |
 
 ## `services/` — operacje CARLA
 
@@ -128,7 +127,7 @@ Usługi nie tworzą własnych workerów ani klientów CARLA. Są wywoływane w w
 | `runtime.py` | Tick scheduler oraz wykonawcze handlery symulacji. |
 | `dashboard.py` | Budowanie snapshotów dashboardu. |
 
-## `scenarios/` — Configuration Management
+## `world_configurations/` — Configuration Management
 
 | Plik | Odpowiedzialność |
 |---|---|
@@ -181,7 +180,7 @@ tests/
 ├── sensors/                     # lifecycle sensorów
 ├── movement/                    # pojazdy, piesi, destination i preview
 ├── simulation/                  # ticki, tryby i dashboard
-└── scenarios/                   # Save/Load/Clear, preflight i synchronizacja
+└── world_configurations/       # Save/Load/Clear, preflight i synchronizacja
 ```
 
 Testy używają `unittest` i fake'ów/mocków. Nie uruchamiają automatycznie serwera CARLA.
@@ -198,6 +197,6 @@ Testy używają `unittest` i fake'ów/mocków. Nie uruchamiają automatycznie se
 
 ## Ścieżki kanoniczne i dane historyczne
 
-Kod produkcyjny i testy korzystają wyłącznie z pakietów `core.*`, `models.*`, `services.*`, `gui.*`, `movement.*`, `simulation.*`, `scenarios.*` i `preview.*`. Dawne shimy importów oraz entrypoint `carla_manager.py` zostały usunięte w etapie 4B.10.
+Kod produkcyjny i testy korzystają wyłącznie z pakietów `core.*`, `models.*`, `services.*`, `gui.*`, `movement.*`, `simulation.*`, `world_configurations.*` i `preview.*`. Dawne shimy importów oraz entrypoint `carla_manager.py` zostały usunięte w etapie 4B.10.
 
 Wyjątkiem jest zgodność danych użytkownika: generator map nadal potrafi odczytać starszy cache `images/maps/generated/`. Nie jest to ścieżka importu i dane z tego katalogu nie są automatycznie usuwane ani przenoszone.

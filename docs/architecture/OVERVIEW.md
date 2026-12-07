@@ -39,7 +39,7 @@ Jedynym punktem wejścia jest `app.py`. Jego blok `if __name__ == "__main__"` wy
 | Okna podglądu | Pygame w procesach potomnych |
 | Współbieżność | `threading`, `multiprocessing`, `queue` |
 | Scenariusze | JSON ze standardowej biblioteki, YAML przez PyYAML |
-| Modele danych | mutowalne modele runtime z `models.actors` oraz `dataclasses` z `models.scenarios` |
+| Modele danych | mutowalne modele runtime z `models.actors` oraz `dataclasses` z `models.world_configurations` |
 
 `pyproject.toml` deklaruje bezpośredni runtime, wzajemnie wykluczające się
 profile CARLA 0.9.15/0.9.16 i zakres Pythona 3.10–3.12. `uv.lock` utrwala
@@ -59,8 +59,8 @@ flowchart LR
     CC <--> DS["DataStorage\nstan, rejestry, kolejki"]
     DS -->|kolejki zdarzeń| GUI
     GUI -->|polling Tk.after| DS
-    CC --> SM["Configuration Management\nscenarios/"]
-    CC --> RT["Runtime handlers\nmovement / simulation / scenarios"]
+    CC --> SM["Configuration Management\nworld_configurations/"]
+    CC --> RT["Runtime handlers\nmovement / simulation / world configurations"]
     CC --> SIM["simulation.manager\nsimulation.dashboard"]
     CC --> MAP[MapPreviewGenerator]
     CC --> MP["Movement Preview\nproces Pygame"]
@@ -76,7 +76,7 @@ flowchart LR
 
 ### `CarlaController`
 
-`CarlaController` znajduje się w `core/controller.py` i uruchamia jeden wątek daemon. W nim tworzy `carla.Client`, pobiera świat i wykonuje polecenia z `command_queue` oraz `priority_command_queue`. `CommandBus` zachowuje priorytet i FIFO, a `CommandDispatcher` synchronicznie przekazuje operacje do usług World/Actors/Sensors. Handlery ruchu, ticków/dashboardu oraz scenariuszy są zdefiniowane w `MovementRuntime`, `SimulationRuntime` i `ScenarioRuntime`, z których dziedziczy kontroler. Nie są to osobne procesy ani managerowie: metody pracują na tej samej instancji i w tej samej iteracji workera.
+`CarlaController` znajduje się w `core/controller.py` i uruchamia jeden wątek daemon. W nim tworzy `carla.Client`, pobiera świat i wykonuje polecenia z `command_queue` oraz `priority_command_queue`. `CommandBus` zachowuje priorytet i FIFO, a `CommandDispatcher` synchronicznie przekazuje operacje do usług World/Actors/Sensors. Handlery ruchu, ticków/dashboardu oraz scenariuszy są zdefiniowane w `MovementRuntime`, `SimulationRuntime` i `ConfigurationRuntime`, z których dziedziczy kontroler. Nie są to osobne procesy ani managerowie: metody pracują na tej samej instancji i w tej samej iteracji workera.
 
 Klasa zawiera również publiczne metody-fasady, które nie wykonują operacji bezpośrednio, lecz umieszczają komunikaty w kolejkach. Wyjątkiem od pojedynczego połączenia jest Spectator Preview, którego proces potomny tworzy własny `carla.Client`.
 
@@ -97,8 +97,8 @@ Obiekt nie jest trwałą bazą danych. Po rozłączeniu `Manager` tworzy nową i
 
 ### Moduły domenowe
 
-- `scenarios/` jest pakietem synchronizacji, klasyfikacji, adopcji, walidacji, zapisu, preflight, czyszczenia i odtwarzania scenariusza.
-- `movement.runtime`, `simulation.runtime` i `scenarios.runtime` zawierają wykonawcze handlery dawniej zdefiniowane bezpośrednio w `CarlaController`; kontroler zachowuje stabilne publiczne API i routing.
+- `world_configurations/` jest pakietem synchronizacji, klasyfikacji, adopcji, walidacji, zapisu, preflight, czyszczenia i odtwarzania scenariusza.
+- `movement.runtime`, `simulation.runtime` i `world_configurations.runtime` zawierają wykonawcze handlery dawniej zdefiniowane bezpośrednio w `CarlaController`; kontroler zachowuje stabilne publiczne API i routing.
 - `simulation.manager` implementuje maszynę stanów sterowania tickami i walidację `WorldSettings`, a `simulation.dashboard` buduje okresowe migawki monitoringu oraz mierzy postęp klatek serwera względem zegara monotonicznego.
 - `movement.session` koordynuje jedną sesję Movement Control i otrzymuje fabrykę okna z `Manager`; nie importuje konkretnego widoku. Modele i logika liściowa pozostają w `movement.vehicle`, `movement.walker` i `movement.destination`.
 - `preview.movement` zawiera proces Pygame, publikację ramek, jednoelementowy kanał telemetrii HUD oraz wygładzanie sterowania manualnego.
@@ -123,9 +123,9 @@ Callbacki sensorów CARLA nie modyfikują widgetów. Zapisują dane do buforów 
 ## Najważniejsze założenia wynikające z kodu
 
 - Stan świata CARLA jest nadrzędny dla danych runtime; lokalne rejestry są synchronizowaną projekcją wzbogaconą o metadane GUI.
-- Operacje mutujące scenariusz są serializowane przez `scenario_operation_lock` i flagi operacji oczekującej.
+- Operacje mutujące konfigurację są serializowane przez `configuration_operation_lock` i flagi operacji oczekującej.
 - Aktorzy mają rozróżnienie `managed`/`external`; operacje mutujące zwykle wymagają aktora zarządzanego.
-- Runtime ID aktora nie jest tożsamością trwałą scenariusza; zapis używa `scenario_id`.
+- Runtime ID aktora nie jest trwałą tożsamością w konfiguracji; zapis używa historycznego pola `scenario_id`.
 - Zmiana świata unieważnia referencje runtime, stan ruchu, podglądy i plany preflight.
 - Zamknięcie okna Movement Control nie anuluje aktywnego Destination; runtime
   kończy jawna zmiana trybu, wynik terminalny albo lifecycle aktora/świata.

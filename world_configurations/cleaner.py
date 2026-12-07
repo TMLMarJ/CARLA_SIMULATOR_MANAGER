@@ -2,8 +2,8 @@ import time
 import uuid
 from dataclasses import asdict, dataclass, field
 
-from scenarios.classifier import ActorClassifier
-from models.scenarios import (
+from world_configurations.classifier import ActorClassifier
+from models.world_configurations import (
     ActorCategory,
     ActorOwnership,
 )
@@ -12,7 +12,7 @@ from models.scenarios import (
 class ClearMode:
     MANAGED = "managed"
     ENTIRE_WORLD = "entire_world"
-    SCENARIO_REPLACE = "scenario_replace"
+    CONFIGURATION_REPLACE = "scenario_replace"
 
     @classmethod
     def normalize(cls, mode):
@@ -25,7 +25,7 @@ class ClearMode:
         if normalized not in (
             cls.MANAGED,
             cls.ENTIRE_WORLD,
-            cls.SCENARIO_REPLACE,
+            cls.CONFIGURATION_REPLACE,
         ):
             raise ValueError(
                 "Clear mode must be Managed Actors Only, Entire World or "
@@ -254,7 +254,7 @@ class WorldCleaner:
 
         if mode == ClearMode.ENTIRE_WORLD:
             target_ids = set(inventory)
-        elif mode == ClearMode.SCENARIO_REPLACE:
+        elif mode == ClearMode.CONFIGURATION_REPLACE:
             target_ids = {
                 actor_id
                 for actor_id, item in inventory.items()
@@ -355,7 +355,7 @@ class WorldCleaner:
                 "Entire World also removes qualifying actors created by "
                 "other CARLA clients."
             )
-        elif mode == ClearMode.SCENARIO_REPLACE:
+        elif mode == ClearMode.CONFIGURATION_REPLACE:
             preserved_static = sum(
                 entry.get("reason") == "external_static_preserved"
                 for entry in skipped
@@ -365,7 +365,7 @@ class WorldCleaner:
                 for entry in skipped
             )
             warnings.append(
-                "Scenario replacement selectively removes vehicles and "
+                "Configuration replacement selectively removes vehicles and "
                 "pedestrians, managed static objects, and dependent sensors "
                 "or controllers; external Ego vehicles are preserved."
             )
@@ -377,7 +377,7 @@ class WorldCleaner:
             if preserved_ego:
                 warnings.append(
                     f"{preserved_ego} external Ego vehicle(s) will be "
-                    "preserved during Scenario Load."
+                    "preserved during Configuration Load."
                 )
         if cascade_dependencies:
             warnings.append(

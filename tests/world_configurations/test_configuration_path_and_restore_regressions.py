@@ -5,25 +5,25 @@ from types import SimpleNamespace
 
 from gui.application import Manager
 from core.state_store import DataStorage
-from gui.tabs.simulation import ScenarioSaveFrame
-from models.scenarios import ActorOrigin, ActorOwnership
-from scenarios.converters import (
+from gui.tabs.simulation import ConfigurationManagementFrame
+from models.world_configurations import ActorOrigin, ActorOwnership
+from world_configurations.converters import (
     blueprint_attribute_current_value,
     blueprint_attributes_to_dict,
     blueprint_value_to_string,
 )
-from scenarios.paths import (
-    sanitize_scenario_filename,
-    scenario_path_for_name,
+from world_configurations.paths import (
+    sanitize_configuration_filename,
+    configuration_path_for_name,
 )
-from scenarios.restorer import (
-    ScenarioLoadReport,
-    ScenarioRestorer,
+from world_configurations.restorer import (
+    ConfigurationLoadReport,
+    ConfigurationRestorer,
 )
-from scenarios.cleaner import WorldCleaner
-from scenarios.synchronization import WorldSynchronizer
-from tests.scenarios.test_scenario_restoration import FakeCarla
-from tests.scenarios.test_world_cleaner import FakeActor, FakeWorld
+from world_configurations.cleaner import WorldCleaner
+from world_configurations.synchronization import WorldSynchronizer
+from tests.world_configurations.test_configuration_restoration import FakeCarla
+from tests.world_configurations.test_world_cleaner import FakeActor, FakeWorld
 
 
 class Attribute:
@@ -79,11 +79,11 @@ class TransientSensorInventoryWorld(FakeWorld):
         return actors
 
 
-class ScenarioPathRegressionTests(unittest.TestCase):
+class ConfigurationPathRegressionTests(unittest.TestCase):
     def test_name_updates_filename_and_preserves_directory_and_format(self):
         self.assertEqual(
             Path("C:/Scenarios/TestScenario2.json"),
-            scenario_path_for_name(
+            configuration_path_for_name(
                 "C:/Scenarios/TestScenario.json",
                 "TestScenario2",
                 "JSON",
@@ -91,7 +91,7 @@ class ScenarioPathRegressionTests(unittest.TestCase):
         )
         self.assertEqual(
             Path("C:/Scenarios/TestScenario2.yaml"),
-            scenario_path_for_name(
+            configuration_path_for_name(
                 "C:/Scenarios/TestScenario.yaml",
                 "TestScenario2",
                 "YAML",
@@ -99,13 +99,13 @@ class ScenarioPathRegressionTests(unittest.TestCase):
         )
 
     def test_windows_invalid_and_reserved_names_are_sanitized(self):
-        self.assertEqual("Bad_Name________", sanitize_scenario_filename(
+        self.assertEqual("Bad_Name________", sanitize_configuration_filename(
             'Bad<Name>:"/\\|?*.'
         ))
-        self.assertEqual("CON_", sanitize_scenario_filename("CON"))
+        self.assertEqual("CON_", sanitize_configuration_filename("CON"))
 
     def test_manual_filename_override_is_not_replaced_by_name_change(self):
-        frame = ScenarioSaveFrame.__new__(ScenarioSaveFrame)
+        frame = ConfigurationManagementFrame.__new__(ConfigurationManagementFrame)
         frame.name_var = Variable("First")
         frame.path_var = Variable("C:/Scenarios/Custom.json")
         frame.format_var = Variable("JSON")
@@ -168,7 +168,7 @@ class SensorOwnershipRegressionTests(unittest.TestCase):
             parent,
             "Vehicle",
             ownership=ActorOwnership.MANAGED,
-            origin=ActorOrigin.SCENARIO_LOADED,
+            origin=ActorOrigin.CONFIGURATION_LOADED,
         )
         for sensor, name in ((first, "Camera"), (second, "Lidar")):
             database.add_sensor(
@@ -179,13 +179,13 @@ class SensorOwnershipRegressionTests(unittest.TestCase):
                 sensor.transform,
                 sensor.attributes,
                 ownership=ActorOwnership.MANAGED,
-                origin=ActorOrigin.SCENARIO_LOADED,
+                origin=ActorOrigin.CONFIGURATION_LOADED,
             )
 
         WorldSynchronizer().synchronize(
             world,
             database,
-            reason="after_load_scenario",
+            reason="after_load_configuration",
         )
 
         self.assertEqual({2, 3}, set(database.sensors_db.sensors_db))
@@ -200,9 +200,9 @@ class SensorOwnershipRegressionTests(unittest.TestCase):
         self.assertTrue(database.is_sensor_managed(second.id))
 
 
-class ScenarioRestoreRegressionTests(unittest.TestCase):
+class ConfigurationRestoreRegressionTests(unittest.TestCase):
     def setUp(self):
-        self.restorer = ScenarioRestorer(
+        self.restorer = ConfigurationRestorer(
             None, None, None, None, FakeCarla
         )
         self.transform = {
@@ -281,7 +281,7 @@ class BlueprintAttributeRegressionTests(unittest.TestCase):
             blueprint_value_to_string(Attribute(0, "Int"), 1.5)
 
     def test_attribute_warning_prevents_false_full_success(self):
-        report = ScenarioLoadReport(
+        report = ConfigurationLoadReport(
             name="Scenario",
             source_path="scenario.json",
             source_map="Town01",
@@ -291,7 +291,7 @@ class BlueprintAttributeRegressionTests(unittest.TestCase):
             restored=1,
             warnings=["Blueprint attribute was not applied."],
         )
-        result = ScenarioRestorer._finish(report, None, None)
+        result = ConfigurationRestorer._finish(report, None, None)
         self.assertEqual("partial_success", result.report.status)
 
 

@@ -8,8 +8,8 @@ from core.controller import CarlaController
 from core.state_store import DataStorage
 from gui.tabs.vehicles import CustomVehicleFrame
 from gui.widgets.actor_preview import GhostPreview
-from models.scenarios import ActorOwnership
-from scenarios.synchronization import WorldSynchronizer
+from models.world_configurations import ActorOwnership
+from world_configurations.synchronization import WorldSynchronizer
 
 
 class Value:
@@ -98,8 +98,8 @@ class GhostPreviewTests(unittest.TestCase):
             ghost_preview_requested_enabled=False,
         )
         controller.command_queue = queue.Queue()
-        controller.scenario_operation_lock = threading.Lock()
-        controller.scenario_operation_pending = False
+        controller.configuration_operation_lock = threading.Lock()
+        controller.configuration_operation_pending = False
         controller.world_transition_event = threading.Event()
         controller.running = True
 

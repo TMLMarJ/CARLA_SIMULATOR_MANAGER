@@ -14,7 +14,7 @@ def sensor_controller():
     controller.sensor_preview_ids = set()
     controller.sensor_status_errors = {}
     controller.command_queue = queue.Queue()
-    controller._scenario_mutation_blocked = mock.Mock(return_value=False)
+    controller._configuration_mutation_blocked = mock.Mock(return_value=False)
     controller._managed_operation_allowed = mock.Mock(return_value=True)
     return controller
 
@@ -130,9 +130,9 @@ class SensorLifecycleTests(unittest.TestCase):
         self.assertFalse(accepted)
         self.assertTrue(controller.command_queue.empty())
 
-    def test_scenario_operation_blocks_sensor_mutation_before_ownership_check(self):
+    def test_configuration_operation_blocks_sensor_mutation_before_ownership_check(self):
         controller = sensor_controller()
-        controller._scenario_mutation_blocked.return_value = True
+        controller._configuration_mutation_blocked.return_value = True
 
         accepted = controller.change_sensor_transform(25, object())
 

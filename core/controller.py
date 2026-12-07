@@ -10,25 +10,25 @@ from movement.destination import (
     same_waypoint_segment,
     waypoint_snapshot,
 )
-from scenarios.runtime import ScenarioRuntime
+from world_configurations.runtime import ConfigurationRuntime
 from simulation.runtime import SimulationRuntime
 
 GlobalRoutePlanner = None
 from utilities.functions import *
 from simulation.dashboard import SimulationDashboardMonitor
 from simulation.manager import SimulationManager
-from scenarios.manager import ScenarioManager
-from scenarios.adoption import (
+from world_configurations.manager import ConfigurationManager
+from world_configurations.adoption import (
     ActorAdopter,
     ActorAdoptionReport,
     AdoptionStatus,
 )
-from scenarios.paths import (
-    ScenarioPathError,
-    normalize_scenario_path,
+from world_configurations.paths import (
+    ConfigurationPathError,
+    normalize_configuration_path,
 )
-from scenarios.synchronization import WorldSynchronizer
-from scenarios.cleaner import (
+from world_configurations.synchronization import WorldSynchronizer
+from world_configurations.cleaner import (
     ClearMode,
     WorldCleaner,
     WorldClearReport,
@@ -41,7 +41,7 @@ from services.weather import apply_weather
 from services.world import WorldService
 from utilities.sensor_attachments import resolve_attachment_type
 
-class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
+class CarlaController(MovementRuntime, SimulationRuntime, ConfigurationRuntime):
     TICK_TIMEOUT_SECONDS = 5.0
     TRAFFIC_MANAGER_PORT = 8000
     APPLICATION_TRAFFIC_MANAGER_PORT = 8050
@@ -128,6 +128,12 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
         self.movement_navigation_map_cache = None
         self.walker_ai_controllers = {}
         self.walker_ai_runtime = {}
+        reconnect_endpoint = getattr(database, "reconnect_endpoint", None)
+        if reconnect_endpoint is not None and reconnect_endpoint != (host, port):
+            database.reconnect_actor_hints.clear()
+            database.reconnect_infrastructure_actor_ids.clear()
+            database.reconnect_infrastructure_world_id = None
+            database.reconnect_infrastructure_map_name = None
         self.map_infrastructure_actor_ids = set(
             getattr(database, "reconnect_infrastructure_actor_ids", ())
         )
@@ -147,10 +153,10 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
         self.actor_adopter = ActorAdopter()
         self.world_cleaner = WorldCleaner()
         self.map_preview_generator = MapPreviewGenerator()
-        self.scenario_manager = ScenarioManager(self.world_cleaner)
-        self.scenario_operation_lock = threading.Lock()
-        self.scenario_operation_pending = False
-        self.scenario_operation_kind = None
+        self.configuration_manager = ConfigurationManager(self.world_cleaner)
+        self.configuration_operation_lock = threading.Lock()
+        self.configuration_operation_pending = False
+        self.configuration_operation_kind = None
         self.active_clear_plan = None
         self.active_load_plan = None
         self.load_execution_queued = False
@@ -369,7 +375,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
                 )
             except Exception as sync_error:
                 self.dashboard_monitor.record_error(sync_error)
-                self.database.scenario_event_queue.put((
+                self.database.configuration_event_queue.put((
                     "world_sync_error",
                     {
                         "message": str(sync_error),
@@ -504,14 +510,14 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
             )
             self._invalidate_traffic_manager_reference()
             self._invalidate_database_world_reference()
-            with self.scenario_operation_lock:
+            with self.configuration_operation_lock:
                 self.active_load_plan = None
-                if self.scenario_operation_kind in (
+                if self.configuration_operation_kind in (
                     "load_preflight",
                     "load",
                 ):
-                    self.scenario_operation_pending = False
-                    self.scenario_operation_kind = None
+                    self.configuration_operation_pending = False
+                    self.configuration_operation_kind = None
                     self.load_execution_queued = False
             self.running = False
             self.data_ready = False
@@ -523,9 +529,14 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
             )
             self._publish_simulation_control_state(force=True)
             self.connection_queue.put(("connection_error", str(error)))
+        finally:
+            self.client = None
 
     def _run_controller(self):
         try:
+            if self.shutdown_event.is_set():
+                self.connection_queue.put(("disconnected", None))
+                return
             self._tm_debug_event(
                 "tm_configuration",
                 configuration_error=(
@@ -537,6 +548,9 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
             self.client = carla.Client(self.host, self.port)
             self.client.set_timeout(5.0)
             world = self.client.get_world()
+            if self.shutdown_event.is_set():
+                self.connection_queue.put(("disconnected", None))
+                return
             world_id = self._world_id(world)
             if world_id is None:
                 raise RuntimeError(
@@ -584,6 +598,8 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
             self._queue_map_preview_generation(world)
 
         except Exception as e:
+            if self.shutdown_event.is_set():
+                raise
             self._invalidate_database_world_reference()
             self.data_ready = False
             self.running = False
@@ -807,7 +823,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
                         )
                     except Exception as sync_error:
                         self.dashboard_monitor.record_error(sync_error)
-                        self.database.scenario_event_queue.put((
+                        self.database.configuration_event_queue.put((
                             "world_sync_error",
                             {
                                 "message": str(sync_error),
@@ -960,9 +976,9 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
                 self.simulation_manager.stop_local_ticks()
                 self._publish_simulation_control_state(force=True)
 
-            if cmd in self.SCENARIO_COMMANDS:
+            if cmd in self.CONFIGURATION_COMMANDS:
                 world, blueprint_library = (
-                    self._handle_scenario_runtime_command(
+                    self._handle_configuration_runtime_command(
                         cmd, data, world, blueprint_library
                     )
                 )
@@ -1585,6 +1601,9 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
             if cmd == "get_movement_navigation_snapshot":
                 self._get_movement_navigation_snapshot(world, data)
 
+            if self.shutdown_event.is_set():
+                break
+
             if not self.world_transition_event.is_set():
                 self._service_manual_vehicle_control()
                 self._service_movement_vehicle_telemetry()
@@ -1609,7 +1628,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
             if self.running:
                 self._service_dashboard(world, world_snapshot=world_snapshot)
 
-        self._tm_debug_event("disconnect_begin", world=world)
+        self._tm_debug_event("disconnect_begin", map_name=self.map_infrastructure_map_name)
         self._shutdown_vehicle_controls(
             disable_autopilot=True,
             clear_paths=False,
@@ -1834,16 +1853,26 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
             map_name = str(world.get_map().name)
         except (AttributeError, RuntimeError, TypeError):
             map_name = None
+        database = getattr(self, "database", None)
+        if database is not None and (
+            map_name is None
+            or self.map_infrastructure_world_id != world_id
+            or self.map_infrastructure_map_name != map_name
+        ):
+            database.reconnect_actor_hints.clear()
         if (
             self.map_infrastructure_world_id != world_id
             or self.map_infrastructure_map_name != map_name
         ):
             self._capture_map_infrastructure(world)
-        return self._perform_world_sync(
+        report = self._perform_world_sync(
             world,
             reason="initial_connection",
             publish=False,
         )
+        if database is not None:
+            database.reconnect_actor_hints.clear()
+        return report
 
     def _map_infrastructure_ids(self, world=None):
         if world is not None and (
@@ -1854,28 +1883,37 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
         return set(getattr(self, "map_infrastructure_actor_ids", set()))
 
     def shutdown(self):
+        if self.shutdown_event.is_set():
+            return
+        self.shutdown_event.set()
+        self.running = False
+        command_bus = getattr(self, "command_bus", None)
+        if command_bus is not None:
+            command_bus.close(
+                wake_worker=self.thread is not None and self.thread.is_alive(),
+            )
         print("Shutting down CARLA...")
         cancelled_plan = None
-        operation_lock = getattr(self, "scenario_operation_lock", None)
+        operation_lock = getattr(self, "configuration_operation_lock", None)
         if operation_lock is not None:
             with operation_lock:
                 active_plan = getattr(self, "active_clear_plan", None)
                 self.active_load_plan = None
-                if self.scenario_operation_kind in (
+                if self.configuration_operation_kind in (
                     "load_preflight",
                     "load",
                 ):
-                    self.scenario_operation_pending = False
-                    self.scenario_operation_kind = None
+                    self.configuration_operation_pending = False
+                    self.configuration_operation_kind = None
                     self.load_execution_queued = False
                 if active_plan is not None:
                     cancelled_plan = active_plan
                     self.active_clear_plan = None
                     self.clear_execution_queued = False
-                    self.scenario_operation_pending = False
-                    self.scenario_operation_kind = None
+                    self.configuration_operation_pending = False
+                    self.configuration_operation_kind = None
         if cancelled_plan is not None:
-            self.database.scenario_event_queue.put((
+            self.database.configuration_event_queue.put((
                 "world_clear_completed",
                 WorldClearReport.cancelled(
                     cancelled_plan.mode,
@@ -1883,12 +1921,6 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
                     "Clear World was cancelled during disconnect.",
                 ).to_dict(),
             ))
-        self.shutdown_event.set()
-        self.running = False
-        if self.thread is None or not self.thread.is_alive():
-            return
-        self.priority_command_queue.put(("shutdown", None))
-
     def cleanup_preview(self, strict=False):
         actor_service = getattr(self, "actor_service", None)
         if actor_service is None:
@@ -2033,7 +2065,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
         if allowed:
             return True
         actor_kind = "sensor" if sensor else "actor"
-        self.database.scenario_event_queue.put((
+        self.database.configuration_event_queue.put((
             "world_sync_operation_blocked",
             {
                 "message": (
@@ -2046,44 +2078,44 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
         return False
 
     def spawn_actor(self, actor_data):
-        if self._scenario_mutation_blocked("spawn actor"):
+        if self._configuration_mutation_blocked("spawn actor"):
             return False
         self.command_queue.put(("spawn", actor_data))
         return True
 
     def sync_world(self, reason="manual"):
-        self.command_queue.put(("sync_world", reason))
+        return self.command_queue.put(("sync_world", reason)) is not False
 
-    def save_scenario(self, name, path, file_format):
+    def save_configuration(self, name, path, file_format):
         try:
-            target = normalize_scenario_path(path, file_format)
-        except ScenarioPathError as error:
-            self.database.scenario_event_queue.put((
-                "scenario_save_error",
+            target = normalize_configuration_path(path, file_format)
+        except ConfigurationPathError as error:
+            self.database.configuration_event_queue.put((
+                "configuration_save_error",
                 {"message": str(error)},
             ))
             return False
-        with self.scenario_operation_lock:
-            if self.scenario_operation_pending:
+        with self.configuration_operation_lock:
+            if self.configuration_operation_pending:
                 event_name = (
-                    "scenario_operation_blocked"
-                    if getattr(self, "scenario_operation_kind", None) == "clear"
-                    else "scenario_save_error"
+                    "configuration_operation_blocked"
+                    if getattr(self, "configuration_operation_kind", None) == "clear"
+                    else "configuration_save_error"
                 )
-                self.database.scenario_event_queue.put((event_name, {
-                    "message": "Another scenario operation is pending."
+                self.database.configuration_event_queue.put((event_name, {
+                    "message": "Another configuration operation is pending."
                 }))
                 return False
             if self.shutdown_event.is_set() or not self.running:
-                self.database.scenario_event_queue.put((
-                    "scenario_save_error",
+                self.database.configuration_event_queue.put((
+                    "configuration_save_error",
                     {"message": "CARLA is disconnecting."},
                 ))
                 return False
-            self.scenario_operation_pending = True
-            self.scenario_operation_kind = "save"
+            self.configuration_operation_pending = True
+            self.configuration_operation_kind = "save"
             self.active_load_plan = None
-        self.command_queue.put(("save_scenario", {
+        self.command_queue.put(("save_configuration", {
             "name": str(name),
             "path": str(target),
             "format": str(file_format),
@@ -2094,22 +2126,22 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
         try:
             normalized_mode = ClearMode.normalize(mode)
         except ValueError as error:
-            self.database.scenario_event_queue.put((
+            self.database.configuration_event_queue.put((
                 "world_clear_error",
                 {"message": str(error), "phase": "preflight"},
             ))
             return False
-        with self.scenario_operation_lock:
-            if self.scenario_operation_pending:
-                self.database.scenario_event_queue.put((
-                    "scenario_operation_blocked",
+        with self.configuration_operation_lock:
+            if self.configuration_operation_pending:
+                self.database.configuration_event_queue.put((
+                    "configuration_operation_blocked",
                     {
-                        "message": "Another scenario operation is pending.",
+                        "message": "Another configuration operation is pending.",
                     },
                 ))
                 return False
             if self.shutdown_event.is_set() or not self.running:
-                self.database.scenario_event_queue.put((
+                self.database.configuration_event_queue.put((
                     "world_clear_error",
                     {
                         "message": "CARLA is disconnecting.",
@@ -2117,8 +2149,8 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
                     },
                 ))
                 return False
-            self.scenario_operation_pending = True
-            self.scenario_operation_kind = "clear"
+            self.configuration_operation_pending = True
+            self.configuration_operation_kind = "clear"
             self.active_load_plan = None
             self.active_clear_plan = None
             self.clear_execution_queued = False
@@ -2126,15 +2158,15 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
         return True
 
     def execute_clear_world(self, token, confirmed=True):
-        with self.scenario_operation_lock:
+        with self.configuration_operation_lock:
             plan = self.active_clear_plan
             if (
-                not self.scenario_operation_pending
+                not self.configuration_operation_pending
                 or plan is None
                 or plan.token != str(token)
                 or self.clear_execution_queued
             ):
-                self.database.scenario_event_queue.put((
+                self.database.configuration_event_queue.put((
                     "world_clear_error",
                     {
                         "message": (
@@ -2154,13 +2186,13 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
         return True
 
     def change_world(self, new_world):
-        with self.scenario_operation_lock:
-            if self.scenario_operation_pending:
-                self.database.scenario_event_queue.put((
-                    "scenario_operation_blocked",
+        with self.configuration_operation_lock:
+            if self.configuration_operation_pending:
+                self.database.configuration_event_queue.put((
+                    "configuration_operation_blocked",
                     {
                         "message": (
-                            "A scenario operation is pending; the map was "
+                            "A configuration operation is pending; the map was "
                             "not changed."
                         ),
                     },
@@ -2174,24 +2206,24 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
         self.command_queue.put(("change_world", new_world))
         return True
 
-    def prepare_load_scenario(self, path):
+    def prepare_load_configuration(self, path):
         source_path = str(path or "").strip()
         if not source_path:
-            self.database.scenario_event_queue.put((
-                "scenario_load_preflight_error",
-                {"message": "Scenario path is required.", "path": source_path},
+            self.database.configuration_event_queue.put((
+                "configuration_load_preflight_error",
+                {"message": "Configuration path is required.", "path": source_path},
             ))
             return False
-        with self.scenario_operation_lock:
-            if self.scenario_operation_pending:
-                self.database.scenario_event_queue.put((
-                    "scenario_operation_blocked",
-                    {"message": "Another scenario operation is pending."},
+        with self.configuration_operation_lock:
+            if self.configuration_operation_pending:
+                self.database.configuration_event_queue.put((
+                    "configuration_operation_blocked",
+                    {"message": "Another configuration operation is pending."},
                 ))
                 return False
             if self.shutdown_event.is_set() or not self.running:
-                self.database.scenario_event_queue.put((
-                    "scenario_load_preflight_error",
+                self.database.configuration_event_queue.put((
+                    "configuration_load_preflight_error",
                     {
                         "message": "CARLA is disconnecting.",
                         "path": source_path,
@@ -2200,48 +2232,48 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
                 return False
             self.active_load_plan = None
             self.load_execution_queued = False
-            self.scenario_operation_pending = True
-            self.scenario_operation_kind = "load_preflight"
+            self.configuration_operation_pending = True
+            self.configuration_operation_kind = "load_preflight"
         self.command_queue.put((
-            "prepare_load_scenario",
+            "prepare_load_configuration",
             {"path": source_path},
         ))
         return True
 
-    def execute_load_scenario(self, plan_token, confirmed=True):
-        with self.scenario_operation_lock:
+    def execute_load_configuration(self, plan_token, confirmed=True):
+        with self.configuration_operation_lock:
             plan = self.active_load_plan
             if (
-                self.scenario_operation_pending
+                self.configuration_operation_pending
                 or plan is None
                 or plan.token != str(plan_token)
                 or self.load_execution_queued
             ):
-                self.database.scenario_event_queue.put((
-                    "scenario_load_error",
+                self.database.configuration_event_queue.put((
+                    "configuration_load_error",
                     {
                         "message": (
-                            "The Scenario Load plan is no longer valid or "
-                            "another scenario operation is pending."
+                            "The Configuration Load plan is no longer valid or "
+                            "another configuration operation is pending."
                         ),
                         "phase": "preflight",
                     },
                 ))
                 return False
             if self.shutdown_event.is_set() or not self.running:
-                self.database.scenario_event_queue.put((
-                    "scenario_load_error",
+                self.database.configuration_event_queue.put((
+                    "configuration_load_error",
                     {
                         "message": "CARLA is disconnecting.",
                         "phase": "preflight",
                     },
                 ))
                 return False
-            self.scenario_operation_pending = True
-            self.scenario_operation_kind = "load"
+            self.configuration_operation_pending = True
+            self.configuration_operation_kind = "load"
             self.load_execution_queued = True
         self.command_queue.put((
-            "execute_load_scenario",
+            "execute_load_configuration",
             {
                 "token": str(plan_token),
                 "confirmed": bool(confirmed),
@@ -2250,7 +2282,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
         return True
 
     def change_weather(self, new_weather):
-        if self._scenario_mutation_blocked("change weather"):
+        if self._configuration_mutation_blocked("change weather"):
             return False
         self.command_queue.put(("change_weather", new_weather))
         return True
@@ -2259,19 +2291,19 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
         self.command_queue.put(("get_simulation_settings", None))
 
     def apply_simulation_settings(self, settings):
-        if self._scenario_mutation_blocked("apply simulation settings"):
+        if self._configuration_mutation_blocked("apply simulation settings"):
             return False
         self.command_queue.put(("apply_simulation_settings", settings))
         return True
 
     def set_tick_controller(self, controller):
-        if self._scenario_mutation_blocked("change tick controller"):
+        if self._configuration_mutation_blocked("change tick controller"):
             return False
         self.command_queue.put(("set_tick_controller", controller))
         return True
 
     def run_simulation(self):
-        if self._scenario_mutation_blocked("run simulation"):
+        if self._configuration_mutation_blocked("run simulation"):
             return False
         self.command_queue.put(("run_simulation", None))
         return True
@@ -2280,7 +2312,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
         self.priority_command_queue.put(("pause_simulation", None))
 
     def step_simulation(self, count=1):
-        if self._scenario_mutation_blocked("step simulation"):
+        if self._configuration_mutation_blocked("step simulation"):
             return False
         self.command_queue.put(("step_simulation", count))
         return True
@@ -2290,7 +2322,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
 
     def spawn_preview_actor(self, blueprint_id, transform, image_callback,
                             request_id=None):
-        if self._scenario_mutation_blocked("spawn preview actor"):
+        if self._configuration_mutation_blocked("spawn preview actor"):
             return False
         transition = getattr(self, "world_transition_event", None)
         if (
@@ -2333,7 +2365,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
         )
 
     def remove_actor(self, actor_id):
-        if self._scenario_mutation_blocked("remove actor"):
+        if self._configuration_mutation_blocked("remove actor"):
             return False
         if not self._managed_operation_allowed(actor_id):
             return False
@@ -2353,7 +2385,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
         return True
 
     def apply_vehicle_physics(self, actor_id, physics, request_id=None):
-        if self._scenario_mutation_blocked("apply vehicle physics"):
+        if self._configuration_mutation_blocked("apply vehicle physics"):
             return False
         if not self._managed_operation_allowed(actor_id):
             return False
@@ -2366,7 +2398,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
 
     def change_actor_model(self, blueprint_id, actor_id, attributes=None,
                            physics=None, request_id=None):
-        if self._scenario_mutation_blocked("change actor model"):
+        if self._configuration_mutation_blocked("change actor model"):
             return False
         if not self._managed_operation_allowed(actor_id):
             return False
@@ -2379,7 +2411,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
         return True
 
     def set_actor_transform(self, new_transform, actor_id):
-        if self._scenario_mutation_blocked("change actor transform"):
+        if self._configuration_mutation_blocked("change actor transform"):
             return False
         if not self._managed_operation_allowed(actor_id):
             return False
@@ -2387,13 +2419,13 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
         return True
 
     def attach_sensor(self, sensor_data):
-        if self._scenario_mutation_blocked("attach sensor"):
+        if self._configuration_mutation_blocked("attach sensor"):
             return False
         self.command_queue.put(("attach_sensor", sensor_data))
         return True
 
     def remove_sensor(self, sensor_id):
-        if self._scenario_mutation_blocked("remove sensor"):
+        if self._configuration_mutation_blocked("remove sensor"):
             return False
         if not self._managed_operation_allowed(sensor_id, sensor=True):
             return False
@@ -2401,7 +2433,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
         return True
 
     def change_sensor_transform(self, sensor_id, transform):
-        if self._scenario_mutation_blocked("change sensor transform"):
+        if self._configuration_mutation_blocked("change sensor transform"):
             return False
         if not self._managed_operation_allowed(sensor_id, sensor=True):
             return False
@@ -2409,8 +2441,8 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
         return True
 
     def start_sensor_preview(self, sensor_id, image_callback, preview_buffer):
-        if self._scenario_mutation_blocked("start sensor preview"):
-            preview_buffer.set_error("A scenario operation is pending.")
+        if self._configuration_mutation_blocked("start sensor preview"):
+            preview_buffer.set_error("A configuration operation is pending.")
             return False
         if not self._managed_operation_allowed(sensor_id, sensor=True):
             preview_buffer.set_error(
@@ -2430,7 +2462,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
 
     def start_movement_preview(self, session_id, actor_id, actor_type,
                                preset, publisher, control_queue):
-        if self._scenario_mutation_blocked("start movement preview"):
+        if self._configuration_mutation_blocked("start movement preview"):
             return False
         if not self._managed_operation_allowed(actor_id):
             return False
@@ -2445,7 +2477,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
 
     def set_vehicle_control_mode(self, session_id, actor_id, mode,
                                  basic_agent_settings=None):
-        if self._scenario_mutation_blocked("change vehicle control"):
+        if self._configuration_mutation_blocked("change vehicle control"):
             return False
         if not self._managed_operation_allowed(actor_id):
             return False
@@ -2462,7 +2494,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
         )
 
     def set_walker_ai_enabled(self, session_id, actor_id, enabled, speed):
-        if self._scenario_mutation_blocked("change pedestrian control"):
+        if self._configuration_mutation_blocked("change pedestrian control"):
             return False
         if not self._managed_operation_allowed(actor_id):
             return False
@@ -2474,7 +2506,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
         })
 
     def set_walker_ai_speed(self, session_id, actor_id, speed):
-        if self._scenario_mutation_blocked("change pedestrian speed"):
+        if self._configuration_mutation_blocked("change pedestrian speed"):
             return False
         if not self._managed_operation_allowed(actor_id):
             return False
@@ -2485,7 +2517,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
         })
 
     def set_walker_control_mode(self, session_id, actor_id, mode, speed):
-        if self._scenario_mutation_blocked("change pedestrian control mode"):
+        if self._configuration_mutation_blocked("change pedestrian control mode"):
             return False
         if not self._managed_operation_allowed(actor_id):
             return False
@@ -2498,7 +2530,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
 
     def set_walker_manual_control(self, session_id, actor_id, direction_x,
                                   direction_y, speed):
-        if self._scenario_mutation_blocked("apply pedestrian manual control"):
+        if self._configuration_mutation_blocked("apply pedestrian manual control"):
             return False
         if not self._managed_operation_allowed(actor_id):
             return False
@@ -2512,7 +2544,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
 
     def validate_movement_destination(self, session_id, actor_id, x, y, z,
                                       waypoint=None):
-        if self._scenario_mutation_blocked("validate movement destination"):
+        if self._configuration_mutation_blocked("validate movement destination"):
             return False
         if not self._managed_operation_allowed(actor_id):
             return False
@@ -2526,7 +2558,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
         })
 
     def confirm_movement_destination(self, session_id, actor_id):
-        if self._scenario_mutation_blocked("confirm movement destination"):
+        if self._configuration_mutation_blocked("confirm movement destination"):
             return False
         if not self._managed_operation_allowed(actor_id):
             return False
@@ -2536,7 +2568,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
         })
 
     def clear_movement_destination(self, session_id, actor_id):
-        if self._scenario_mutation_blocked("clear movement destination"):
+        if self._configuration_mutation_blocked("clear movement destination"):
             return False
         if not self._managed_operation_allowed(actor_id):
             return False
@@ -2547,7 +2579,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
 
     def get_movement_destination_map(self, session_id, actor_id,
                                      open_map=True):
-        if self._scenario_mutation_blocked("prepare destination map"):
+        if self._configuration_mutation_blocked("prepare destination map"):
             return False
         if not self._managed_operation_allowed(actor_id):
             return False
@@ -2558,7 +2590,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
         })
 
     def get_movement_actor_location(self, session_id, actor_id):
-        if self._scenario_mutation_blocked("read actor destination position"):
+        if self._configuration_mutation_blocked("read actor destination position"):
             return False
         if not self._managed_operation_allowed(actor_id):
             return False
@@ -2588,7 +2620,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
             runtime_id,
         )
         if expected is None:
-            self.database.scenario_event_queue.put((
+            self.database.configuration_event_queue.put((
                 "actor_ownership_result",
                 ActorAdoptionReport(
                     status=AdoptionStatus.ACTOR_MISSING,
@@ -2597,13 +2629,13 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
                 ).to_dict(),
             ))
             return False
-        with self.scenario_operation_lock:
+        with self.configuration_operation_lock:
             if (
-                self.scenario_operation_pending
+                self.configuration_operation_pending
                 or self.shutdown_event.is_set()
                 or not self.running
             ):
-                self.database.scenario_event_queue.put((
+                self.database.configuration_event_queue.put((
                     "actor_ownership_result",
                     ActorAdoptionReport(
                         status=AdoptionStatus.OPERATION_CONFLICT,
@@ -2611,28 +2643,28 @@ class CarlaController(MovementRuntime, SimulationRuntime, ScenarioRuntime):
                         world_id=expected.get("world_id"),
                         message=(
                             "Take Ownership is unavailable while another "
-                            "scenario operation or disconnect is pending."
+                            "configuration operation or disconnect is pending."
                         ),
                     ).to_dict(),
                 ))
                 return False
-            self.scenario_operation_pending = True
-            self.scenario_operation_kind = "adoption"
+            self.configuration_operation_pending = True
+            self.configuration_operation_kind = "adoption"
         self.command_queue.put(("take_actor_ownership", {
             "runtime_id": runtime_id,
             "expected_identity": expected,
         }))
         return True
 
-    def _scenario_mutation_blocked(self, operation):
-        with self.scenario_operation_lock:
-            blocked = self.scenario_operation_pending
+    def _configuration_mutation_blocked(self, operation):
+        with self.configuration_operation_lock:
+            blocked = self.configuration_operation_pending
         if blocked:
-            self.database.scenario_event_queue.put((
-                "scenario_operation_blocked",
+            self.database.configuration_event_queue.put((
+                "configuration_operation_blocked",
                 {
                     "message": (
-                        f"Cannot {operation} while a scenario operation is "
+                        f"Cannot {operation} while a configuration operation is "
                         "pending."
                     ),
                 },

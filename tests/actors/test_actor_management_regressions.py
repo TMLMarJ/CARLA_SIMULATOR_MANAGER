@@ -13,7 +13,7 @@ from gui.tabs.vehicles import CustomVehicleFrame
 from gui.tabs.sensors import CustomSensorFrame
 from gui.tabs.simulation import SimulationControlFrame
 from gui.windows.actor_editor import SteeringCurveTable, TorqueCurveTable
-from models.scenarios import ActorOwnership
+from models.world_configurations import ActorOwnership
 from utilities.functions import actor_ownership_status, actor_sensor_status
 
 
@@ -111,6 +111,36 @@ class ActorManagementRegressionTests(unittest.TestCase):
         self.assertEqual("Yes", actor_sensor_status(database, 17))
         self.assertEqual("No", actor_sensor_status(database, 18))
 
+    def test_take_ownership_from_table_handles_managed_and_external_actors(self):
+        manager = Manager.__new__(Manager)
+        view = MainView.__new__(MainView)
+        view.manager = manager
+        manager._simulation_control_available = mock.Mock(return_value=True)
+        manager._request_actor_ownership = mock.Mock()
+        manager.database = DataStorage()
+        actor = SimpleNamespace(
+            ownership=ActorOwnership.MANAGED,
+            blueprint_id="sensor.camera.rgb",
+        )
+        manager.database.sensors_db.sensors_db[17] = actor
+        tree = mock.Mock()
+        tree.selection.return_value = ("selected",)
+        tree.item.return_value = ("Camera", "17")
+
+        with (
+            mock.patch("gui.application.messagebox.showinfo") as showinfo,
+            mock.patch("gui.application.messagebox.askyesno", return_value=True) as confirm,
+        ):
+            view.take_selected_actor_ownership(tree)
+            showinfo.assert_called_once()
+            confirm.assert_not_called()
+            manager._request_actor_ownership.assert_not_called()
+
+            actor.ownership = ActorOwnership.EXTERNAL
+            view.take_selected_actor_ownership(tree)
+            confirm.assert_called_once()
+            manager._request_actor_ownership.assert_called_once_with(17)
+
     def test_external_movement_control_offers_ownership_takeover(self):
         manager = Manager.__new__(Manager)
         manager.connected = True
@@ -132,14 +162,6 @@ class ActorManagementRegressionTests(unittest.TestCase):
         manager.carla = SimpleNamespace(
             take_actor_ownership=take_ownership,
         )
-        adoption_status = mock.Mock()
-        dashboard = SimpleNamespace(
-            set_adoption_pending=mock.Mock(),
-            adoption_status_var=SimpleNamespace(set=adoption_status),
-        )
-        manager.main_view = SimpleNamespace(
-            main_view=SimpleNamespace(dashboard_frame=dashboard),
-        )
         manager.movement_control = SimpleNamespace(open=mock.Mock())
 
         with mock.patch(
@@ -160,7 +182,7 @@ class ActorManagementRegressionTests(unittest.TestCase):
         manager.closing = False
         manager.pending_movement_control_actor_id = 17
         manager.database = DataStorage()
-        manager.database.scenario_event_queue.put((
+        manager.database.configuration_event_queue.put((
             "actor_ownership_result",
             {
                 "status": "success",
@@ -170,19 +192,12 @@ class ActorManagementRegressionTests(unittest.TestCase):
                 "warnings": [],
             },
         ))
-        dashboard = SimpleNamespace(
-            set_adoption_pending=mock.Mock(),
-            show_adoption_result=mock.Mock(),
-        )
-        manager.main_view = SimpleNamespace(
-            main_view=SimpleNamespace(dashboard_frame=dashboard),
-        )
         manager._refresh_actor_tables = mock.Mock()
         manager._refresh_dashboard = mock.Mock()
         manager.open_movement_control = mock.Mock()
 
         with mock.patch("gui.application.messagebox.showinfo"):
-            manager._check_scenario_events()
+            manager._check_configuration_events()
 
         self.assertIsNone(manager.pending_movement_control_actor_id)
         manager.open_movement_control.assert_called_once_with(17)
@@ -211,7 +226,7 @@ class ActorManagementRegressionTests(unittest.TestCase):
     def test_model_change_command_ignores_requested_physics(self):
         controller = CarlaController.__new__(CarlaController)
         controller.command_queue = queue.Queue()
-        controller._scenario_mutation_blocked = lambda operation: False
+        controller._configuration_mutation_blocked = lambda operation: False
         controller._managed_operation_allowed = lambda actor_id: True
         physics = physics_control()
 
@@ -259,7 +274,7 @@ class ActorManagementRegressionTests(unittest.TestCase):
     def test_manual_physics_edit_still_queues_requested_control(self):
         controller = CarlaController.__new__(CarlaController)
         controller.command_queue = queue.Queue()
-        controller._scenario_mutation_blocked = lambda operation: False
+        controller._configuration_mutation_blocked = lambda operation: False
         controller._managed_operation_allowed = lambda actor_id: True
         physics = physics_control()
 

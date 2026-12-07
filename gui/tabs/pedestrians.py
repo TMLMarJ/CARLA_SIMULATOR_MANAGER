@@ -261,7 +261,7 @@ class CustomPedestrianFrame(tk.Frame):
 
         button_control_frame = ttk.Frame(lower_frame, style="new.TFrame")
         button_control_frame.grid(row=1, column=0, sticky="ew", padx=20, pady=(0, 12))
-        for index in range(4):
+        for index in range(5):
             button_control_frame.grid_columnconfigure(index, weight=1)
 
         #==================================== Buttons ===================================
@@ -281,7 +281,13 @@ class CustomPedestrianFrame(tk.Frame):
             command=self.open_movement_control,
             width=18,
         )
-        movement_button.grid(row=0, column=3, sticky="ew", pady=(0, 8))
+        movement_button.grid(row=0, column=3, sticky="ew", pady=(0, 8), padx=(0, 10))
+        ttk.Button(
+            button_control_frame,
+            text="Take Ownership",
+            command=lambda: self.controller.take_selected_actor_ownership(self.actor_table.tree),
+            width=18,
+        ).grid(row=0, column=4, sticky="ew", pady=(0, 8))
 
     def open_movement_control(self):
         selected_actor = self.actor_table.tree.selection()

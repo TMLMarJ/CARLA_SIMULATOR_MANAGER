@@ -1,7 +1,7 @@
 import math
 
-from scenarios.classifier import ActorClassifier
-from models.scenarios import (
+from world_configurations.classifier import ActorClassifier
+from models.world_configurations import (
     ActorCategory,
     ActorOrigin,
     ActorOwnership,
@@ -29,7 +29,7 @@ class WorldSynchronizer:
         world_id = self._world_id(world)
         report = WorldSyncReport(reason=reason, world_id=world_id)
         actors = list(world.get_actors())
-        if reason == "after_load_scenario":
+        if reason == "after_load_configuration":
             actors = self._include_fresh_loaded_actors(
                 actors,
                 database,
@@ -280,7 +280,7 @@ class WorldSynchronizer:
                         runtime_id in visible_ids
                         or info.world_id != world_id
                         or info.ownership != ActorOwnership.MANAGED
-                        or info.origin != ActorOrigin.SCENARIO_LOADED
+                        or info.origin != ActorOrigin.CONFIGURATION_LOADED
                     ):
                         continue
                     actor = references.get(runtime_id)

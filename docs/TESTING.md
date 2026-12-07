@@ -23,7 +23,7 @@ tests/
 ├── connection/   # connect/disconnect/reconnect i reset stanu
 ├── core/         # resolver PythonAPI, services/runtime composition, store
 ├── movement/     # manual, TM, BasicAgent, walker, destination, preview
-├── scenarios/    # capture, serialization, validation, preflight, clear, restore
+├── world_configurations/    # capture, serialization, validation, preflight, clear, restore
 ├── sensors/      # attachment i lifecycle listenerów
 ├── simulation/   # settings, tick scheduler i dashboard
 └── world/        # mapy, synchronizacja i External World Refresh
@@ -82,8 +82,8 @@ Szczególnie ważne pliki regresyjne:
 - `tests/movement/test_traffic_manager_lifecycle.py`,
   `test_movement_world_transition.py` i
   `test_vehicle_destination_navigation.py`;
-- `tests/scenarios/test_scenario_roundtrip_regressions.py`,
-  `test_scenario_path_and_restore_regressions.py`, preflight/restoration/clear;
+- `tests/world_configurations/test_configuration_roundtrip_regressions.py`,
+  `test_configuration_path_and_restore_regressions.py`, preflight/restoration/clear;
 - `tests/connection/test_connection_lifecycle.py`.
 
 ## Manualne E2E

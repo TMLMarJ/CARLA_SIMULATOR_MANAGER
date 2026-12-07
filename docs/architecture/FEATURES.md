@@ -2,7 +2,7 @@
 
 > Dokument uzupełniający ze wcześniejszego snapshotu. Aktualne funkcje zakładek
 > opisuje [../GUI_FUNCTIONALITIES.md](../GUI_FUNCTIONALITIES.md), Configuration Management
-> [../SCENARIO_MANAGEMENT.md](../SCENARIO_MANAGEMENT.md), a movement
+> [../CONFIGURATION_MANAGEMENT.md](../CONFIGURATION_MANAGEMENT.md), a movement
 > [../MOVEMENT_CONTROL.md](../MOVEMENT_CONTROL.md).
 
 ## Main View i połączenie
@@ -11,7 +11,7 @@
 
 `Manager` jest rootem Tkinter i właścicielem bieżącego `DataStorage`, `CarlaController`, `SpectatorPreviewManager` i `MovementControlSessionManager`. Main View zawiera formularz host/port, kontrolki Spectator oraz dashboard. Po połączeniu `MainView.initialize_connected_views()` dynamicznie tworzy pozostałe zakładki; po rozłączeniu `clear_connected_views()` je niszczy.
 
-Operacje asynchroniczne wracają przez kolejki. `check_connection()`, `check_simulation_events()`, `_check_scenario_events()` i `check_spectator_preview()` są cyklicznymi callbackami `after`.
+Operacje asynchroniczne wracają przez kolejki. `check_connection()`, `check_simulation_events()`, `_check_configuration_events()` i `check_spectator_preview()` są cyklicznymi callbackami `after`.
 
 ## World & Weather
 
@@ -52,7 +52,7 @@ Funkcje obejmują:
 
 Kontroler uruchamia `sensor.listen()` i śledzi aktywne preview IDs. Callback nie dotyka Tkinter; zapisuje dane do thread-safe buffer. Okno `*PreviewTop` pobiera snapshot przez `after`. Zmiana mapy, usunięcie rodzica i rozłączenie zatrzymują stream oraz niszczą sensory techniczne.
 
-Sensor w scenariuszu zależy od parent `scenario_id`; podczas Load rodzic musi zostać odtworzony wcześniej.
+Sensor w konfiguracji zależy od parent `scenario_id`; podczas Load rodzic musi zostać odtworzony wcześniej.
 
 ## Movement Control
 
@@ -155,13 +155,13 @@ Wyniki są słownikami przechowywanymi w `DataStorage`; widok renderuje je bez b
 
 ## Configuration Management
 
-**Moduły i klasy:** `ScenarioManager`, `ScenarioCapture`, `ScenarioSerializer`, `ScenarioValidator`, `ScenarioLoader`, `ScenarioRestorer`, `WorldCleaner`, `WorldSynchronizer`, `ActorAdopter` oraz modele z `models.scenarios`. Są to zachowane nazwy techniczne; funkcja użytkowa nazywa się Configuration Management. Implementacje domenowe znajdują się w `scenarios.*`.
+**Moduły i klasy:** `ConfigurationManager`, `ConfigurationCapture`, `ConfigurationSerializer`, `ConfigurationValidator`, `ConfigurationLoader`, `ConfigurationRestorer`, `WorldCleaner`, `WorldSynchronizer`, `ActorAdopter` oraz modele z `models.world_configurations`. Funkcja użytkowa nazywa się Configuration Management, a implementacje domenowe znajdują się w `world_configurations.*`.
 
-`ScenarioSaveFrame` jest częścią zakładki Simulation Control. Save najpierw synchronizuje świat, zapisuje managed actors, waliduje dokument i wykonuje atomowy zapis JSON/YAML. Load wykonuje bezinwazyjny preflight, pokazuje zakres użytkownikowi, a po potwierdzeniu ponownie weryfikuje plik i świat przed selective clear lub zmianą mapy.
+`ConfigurationManagementFrame` jest częścią zakładki Simulation Control. Save najpierw synchronizuje świat, zapisuje managed actors, waliduje dokument i wykonuje atomowy zapis JSON/YAML. Load wykonuje bezinwazyjny preflight, pokazuje zakres użytkownikowi, a po potwierdzeniu ponownie weryfikuje plik i świat przed selective clear lub zmianą mapy.
 
 Clear World ma plan i token. Tryb managed usuwa aktorów zarządzanych, a szerszy tryb/tryb scenariusza korzysta z klasyfikacji oraz zabezpieczeń infrastruktury i aktorów wewnętrznych. `WorldCleaner` sprawdza, czy plan nie stał się nieaktualny, i niszczy zależności w odpowiedniej kolejności.
 
-`scenario_operation_lock` oraz flagi kontrolera blokują równoległe Save/Load/Clear/Adoption i część innych mutacji.
+`configuration_operation_lock` oraz flagi kontrolera blokują równoległe Save/Load/Clear/Adoption i część innych mutacji.
 
 Szczegółowy przepływ pliku opisuje [DATA_FLOW.md](DATA_FLOW.md).
 
@@ -198,7 +198,7 @@ Zlecenie zawiera `world_id` i nazwę mapy, więc wynik starego epizodu jest odrz
 
 | Zdarzenie | Funkcjonalności wymagające reakcji |
 |---|---|
-| Zmiana mapy | Movement, Spectator, sensory, ghost, scenario plans, dashboard, simulation control, map preview |
+| Zmiana mapy | Movement, Spectator, sensory, ghost, configuration plans, dashboard, simulation control, map preview |
 | Usunięcie aktora | sensory potomne, movement session, rejestry i dashboard |
 | Configuration Load/Clear | blokada mutacji, zamknięcie podglądów, selective clear, synchronizacja i odświeżenie GUI |
 | Rozłączenie | wszystkie zasoby CARLA, procesy podglądu, widoki połączeniowe i `DataStorage` |

@@ -2,8 +2,8 @@ import copy
 import math
 from datetime import datetime, timezone
 
-from scenarios.classifier import ActorClassifier
-from scenarios.converters import (
+from world_configurations.classifier import ActorClassifier
+from world_configurations.converters import (
     attachment_type_to_string,
     blueprint_attributes_to_dict,
     blueprint_runtime_value_to_string,
@@ -11,7 +11,7 @@ from scenarios.converters import (
     vehicle_physics_to_dict,
     weather_to_dict,
 )
-from models.scenarios import (
+from models.world_configurations import (
     ActorCategory,
     ActorCompleteness,
     ActorOrigin,
@@ -19,10 +19,10 @@ from models.scenarios import (
     CaptureReport,
     ConfigurationStatus,
     DataSource,
-    ScenarioActor,
-    ScenarioDocument,
-    ScenarioMetadata,
-    ScenarioWorld,
+    ConfigurationActor,
+    ConfigurationDocument,
+    ConfigurationMetadata,
+    ConfigurationWorld,
 )
 from movement.vehicle import (
     AUTOPILOT,
@@ -30,11 +30,11 @@ from movement.vehicle import (
     AUTOPILOT_FREE_ROAM,
     NO_CONTROL,
 )
-from scenarios.synchronization import WorldSynchronizer
+from world_configurations.synchronization import WorldSynchronizer
 from simulation.manager import SimulationManager
 
 
-class ScenarioCapture:
+class ConfigurationCapture:
     SAVED_CATEGORIES = {
         ActorCategory.VEHICLE,
         ActorCategory.PEDESTRIAN,
@@ -117,7 +117,7 @@ class ScenarioCapture:
                     report.skipped_unsupported += 1
                     report.warnings.append(
                         f"Actor {actor_id} ({category}) is outside the "
-                        "Scenario Save scope."
+                        "Configuration Save scope."
                     )
                     continue
                 if actor_id not in eligible_ids:
@@ -172,13 +172,13 @@ class ScenarioCapture:
         )
 
         map_name = str(world.get_map().name)
-        world_data = ScenarioWorld(
+        world_data = ConfigurationWorld(
             map=map_name,
             captured_world_id=int(world.id),
             weather=weather_to_dict(world.get_weather()),
             simulation=SimulationManager.get_current_settings(world),
         )
-        metadata = ScenarioMetadata(
+        metadata = ConfigurationMetadata(
             name=str(name),
             created_at=(
                 datetime.now(timezone.utc)
@@ -189,7 +189,7 @@ class ScenarioCapture:
                 str(server_version) if server_version is not None else "unknown"
             ),
         )
-        return ScenarioDocument(
+        return ConfigurationDocument(
             metadata=metadata,
             world=world_data,
             actors=candidates,
@@ -328,7 +328,7 @@ class ScenarioCapture:
                 missing.append("control")
         if status == ConfigurationStatus.COMPLETE and missing:
             status = ConfigurationStatus.PARTIAL
-        return ScenarioActor(
+        return ConfigurationActor(
             scenario_id=str(info.scenario_id),
             captured_runtime_id=runtime_id,
             user_name=str(info.user_name),

@@ -1,19 +1,19 @@
 from dataclasses import asdict, dataclass, field
 
-from scenarios.converters import (
+from world_configurations.converters import (
     apply_vehicle_physics_from_dict,
     blueprint_attribute_current_value,
     blueprint_attribute_kind,
     blueprint_value_to_string,
     transform_from_dict,
 )
-from models.scenarios import (
+from models.world_configurations import (
     ActorCategory,
     ActorOrigin,
     ActorOwnership,
     DataSource,
 )
-from scenarios.cleaner import ClearMode
+from world_configurations.cleaner import ClearMode
 from utilities.sensor_attachments import resolve_attachment_type
 
 
@@ -22,7 +22,7 @@ class StaleLoadPlanError(RuntimeError):
 
 
 @dataclass
-class ScenarioLoadReport:
+class ConfigurationLoadReport:
     name: str
     source_path: str
     source_map: str
@@ -65,18 +65,18 @@ class ScenarioLoadReport:
             source_actors=plan.source_actor_count,
             scope_skipped=len(plan.skipped_actors),
             status="cancelled",
-            warnings=["Scenario Load was cancelled by the user."],
+            warnings=["Configuration Load was cancelled by the user."],
         )
 
 
 @dataclass
-class ScenarioLoadExecutionResult:
-    report: ScenarioLoadReport
+class ConfigurationLoadExecutionResult:
+    report: ConfigurationLoadReport
     world: object
     blueprint_library: object
 
 
-class ScenarioRestorer:
+class ConfigurationRestorer:
     """Executes one validated replacement of the current CARLA world."""
 
     VEHICLE_SPAWN_Z_OFFSET = 0.2
@@ -94,13 +94,13 @@ class ScenarioRestorer:
                 before_clear, change_world, apply_world_settings,
                 restore_control, synchronize):
         if not confirmed:
-            return ScenarioLoadExecutionResult(
-                ScenarioLoadReport.cancelled(plan),
+            return ConfigurationLoadExecutionResult(
+                ConfigurationLoadReport.cancelled(plan),
                 world,
                 blueprint_library,
             )
 
-        report = ScenarioLoadReport(
+        report = ConfigurationLoadReport(
             name=str(plan.metadata.get("name", "")),
             source_path=plan.source_path,
             source_map=plan.current_map,
@@ -113,7 +113,7 @@ class ScenarioRestorer:
         if plan.skipped_actors:
             report.warnings.append(
                 f"{len(plan.skipped_actors)} source actor(s) were omitted "
-                "by the managed Scenario Load scope."
+                "by the managed Configuration Load scope."
             )
         destructive_started = False
         operation_stage = "preflight"
@@ -138,7 +138,7 @@ class ScenarioRestorer:
             self.validator.validate(document)
             if digest != plan.source_sha256:
                 raise StaleLoadPlanError(
-                    "Scenario file changed after Load preflight."
+                    "Configuration file changed after Load preflight."
                 )
 
             if fresh_plan.map_change_required:
@@ -165,7 +165,7 @@ class ScenarioRestorer:
                 target_clear = self.world_cleaner.prepare_plan(
                     world,
                     database,
-                    ClearMode.SCENARIO_REPLACE,
+                    ClearMode.CONFIGURATION_REPLACE,
                     internal_actor_ids(),
                 )
                 if target_clear.planned_count:
@@ -183,7 +183,7 @@ class ScenarioRestorer:
                 clear_plan = self.world_cleaner.prepare_plan(
                     world,
                     database,
-                    ClearMode.SCENARIO_REPLACE,
+                    ClearMode.CONFIGURATION_REPLACE,
                     internal_actor_ids(),
                 )
                 self.world_cleaner.validate_plan(
@@ -228,7 +228,7 @@ class ScenarioRestorer:
                 remaining_plan = self.world_cleaner.prepare_plan(
                     world,
                     database,
-                    ClearMode.SCENARIO_REPLACE,
+                    ClearMode.CONFIGURATION_REPLACE,
                     internal_actor_ids(),
                 )
                 if remaining_plan.planned_count:
@@ -292,17 +292,17 @@ class ScenarioRestorer:
             actor["scenario_id"]: actor for actor in document["actors"]
         }
         actor_plans = {item.scenario_id: item for item in load_plan.actors}
-        runtime_by_scenario = {}
-        failed_scenarios = set()
+        runtime_by_configuration = {}
+        failed_configurations = set()
 
         for scenario_id in load_plan.creation_order:
             data = actor_data[scenario_id]
             parent_id = data.get("parent_scenario_id")
-            if parent_id in failed_scenarios or (
-                parent_id is not None and parent_id not in runtime_by_scenario
+            if parent_id in failed_configurations or (
+                parent_id is not None and parent_id not in runtime_by_configuration
             ):
                 report.skipped += 1
-                failed_scenarios.add(scenario_id)
+                failed_configurations.add(scenario_id)
                 report.add_error(
                     (
                         "sensor_attachment"
@@ -320,7 +320,7 @@ class ScenarioRestorer:
                 and not self._walker_controller_is_restorable(data)
             ):
                 report.skipped += 1
-                failed_scenarios.add(scenario_id)
+                failed_configurations.add(scenario_id)
                 report.warnings.append(
                     f"{scenario_id}: Walker AI controller was skipped because "
                     "its active state, target or speed is incomplete."
@@ -333,7 +333,7 @@ class ScenarioRestorer:
                     world,
                     blueprint_library,
                     data,
-                    runtime_by_scenario.get(parent_id),
+                    runtime_by_configuration.get(parent_id),
                     actor_plans[scenario_id],
                 )
                 report.warnings.extend(
@@ -343,18 +343,18 @@ class ScenarioRestorer:
                     database,
                     actor,
                     data,
-                    runtime_by_scenario.get(parent_id),
+                    runtime_by_configuration.get(parent_id),
                     spawn_warnings,
                     self._world_id(world),
                 )
-                runtime_by_scenario[scenario_id] = actor
+                runtime_by_configuration[scenario_id] = actor
                 report.restored += 1
             except Exception as error:
                 if actor is not None:
                     self._discard_actor(database, actor)
-                runtime_by_scenario.pop(scenario_id, None)
+                runtime_by_configuration.pop(scenario_id, None)
                 report.failed += 1
-                failed_scenarios.add(scenario_id)
+                failed_configurations.add(scenario_id)
                 report.add_error(
                     (
                         "sensor_attachment"
@@ -393,7 +393,7 @@ class ScenarioRestorer:
                     world,
                     actor,
                     data,
-                    runtime_by_scenario.get(parent_id),
+                    runtime_by_configuration.get(parent_id),
                 )
                 report.warnings.extend(
                     f"{scenario_id}: {warning}" for warning in warnings
@@ -408,10 +408,10 @@ class ScenarioRestorer:
                 )
                 if data["category"] == ActorCategory.WALKER_AI_CONTROLLER:
                     self._discard_actor(database, actor)
-                    runtime_by_scenario.pop(scenario_id, None)
+                    runtime_by_configuration.pop(scenario_id, None)
                     report.restored -= 1
                     report.failed += 1
-                    failed_scenarios.add(scenario_id)
+                    failed_configurations.add(scenario_id)
 
     def _spawn_one(self, world, library, data, parent, actor_plan):
         blueprint_id = str(data["blueprint_id"])
@@ -509,7 +509,7 @@ class ScenarioRestorer:
             "scenario_id": data["scenario_id"],
             "world_id": int(world_id),
             "ownership": ActorOwnership.MANAGED,
-            "origin": ActorOrigin.SCENARIO_LOADED,
+            "origin": ActorOrigin.CONFIGURATION_LOADED,
             "category": data["category"],
             "configuration_status": completeness["status"],
             "missing_fields": list(completeness.get("missing_fields", ())),
@@ -575,11 +575,11 @@ class ScenarioRestorer:
     def _verify_source(approved, fresh):
         if approved.source_sha256 != fresh.source_sha256:
             raise StaleLoadPlanError(
-                "Scenario file changed after Load preflight."
+                "Configuration file changed after Load preflight."
             )
         if approved.target_map != fresh.target_map:
             raise StaleLoadPlanError(
-                "Scenario target map changed after Load preflight."
+                "Configuration target map changed after Load preflight."
             )
 
     @staticmethod
@@ -624,7 +624,7 @@ class ScenarioRestorer:
                 report.status = "partial_success"
             else:
                 report.status = "success"
-        return ScenarioLoadExecutionResult(report, world, blueprint_library)
+        return ConfigurationLoadExecutionResult(report, world, blueprint_library)
 
     @staticmethod
     def _world_id(world):

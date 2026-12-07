@@ -9,7 +9,7 @@ from core.state_store import DataStorage
 from gui.main_view import MainView
 from gui.styles import settings
 from gui.windows.movement_control import MovementControlWindow
-from models.scenarios import ActorOwnership
+from models.world_configurations import ActorOwnership
 from movement.session import MovementControlSessionManager
 from preview.spectator import SpectatorPreviewManager
 from utilities.map_names import resolve_available_map
@@ -41,10 +41,10 @@ class Manager(tk.Tk):
         self.closing = False
         self.disconnecting = False
         self.world_changing = False
-        self.scenario_saving = False
-        self.scenario_clearing = False
-        self.scenario_loading = False
-        self.scenario_load_plan = None
+        self.configuration_saving = False
+        self.configuration_clearing = False
+        self.configuration_loading = False
+        self.configuration_load_plan = None
         self.spectator_preview = SpectatorPreviewManager()
         self.spectator_state = "Closed"
         self.spectator_camera_id = None
@@ -130,7 +130,7 @@ class Manager(tk.Tk):
                         self.main_view.main_view.connection_frame.update_connection_state(
                             True
                         )
-                        self.main_view.simulation_control_frame.scenario_frame.set_connected(
+                        self.main_view.simulation_control_frame.configuration_frame.set_connected(
                             True
                         )
                         if isinstance(data, dict):
@@ -167,7 +167,18 @@ class Manager(tk.Tk):
         self.after(100, self.check_connection)
 
     def finish_disconnection(self, error=None):
-        print("Disconnected from CARLA")
+        self.spectator_preview.request_stop()
+        self.spectator_preview.poll_events()
+        worker = getattr(self.carla, "thread", None)
+        if (
+            (worker is not None and worker.is_alive())
+            or self.spectator_preview.is_active()
+        ):
+            self.after(100, lambda: self.finish_disconnection(error))
+            return
+        if self.movement_control.handle_disconnect() is False:
+            self.after(100, lambda: self.finish_disconnection(error))
+            return
 
         reconnect_state = self.database.export_reconnect_state(
             infrastructure_world_id=getattr(
@@ -186,33 +197,40 @@ class Manager(tk.Tk):
                 None,
             ),
         )
+        host = getattr(self.carla, "host", None)
+        port = getattr(self.carla, "port", None)
+        if host is not None and port is not None:
+            reconnect_state["endpoint"] = (host, port)
 
         self.connected = False
         self.disconnecting = False
         self.world_changing = False
-        self.scenario_saving = False
-        self.scenario_clearing = False
-        self.scenario_loading = False
-        self.scenario_load_plan = None
-        self.spectator_preview.request_stop()
-        self.movement_control.handle_disconnect()
-
+        self.configuration_saving = False
+        self.configuration_clearing = False
+        self.configuration_loading = False
+        self.configuration_load_plan = None
         self.main_view.clear_connected_views()
         self.main_view.simulation_control_frame.set_connected(False)
 
+        # Both the worker and the views have finished with the old registries.
+        # Release their episode handles even if a destroyed Tk widget still
+        # holds the old DataStorage until Python collects it.
+        self.database.actors_db.clear()
+        self.database.sensors_db.clear()
         self.carla = None
 
         self.database = DataStorage(reconnect_state=reconnect_state)
         self.main_view.database = self.database
         self.main_view.actor_manager = Actors()
         self.main_view.main_view.connection_frame.update_connection_state(False)
-        self.main_view.simulation_control_frame.scenario_frame.set_connected(
+        self.main_view.simulation_control_frame.configuration_frame.set_connected(
             False
         )
         self.main_view.main_view.dashboard_frame.show_context(
             "Error" if error else "Disconnected",
             error,
         )
+        print("Disconnected from CARLA")
 
         if self.closing:
             self.finish_application_close()
@@ -230,15 +248,16 @@ class Manager(tk.Tk):
         self.connected = False
         self.world_changing = False
         self.pending_movement_control_actor_id = None
+        self.main_view.main_view.connection_frame.update_connection_state(False, busy=True)
         self.main_view.tabControl.unbind("<<NotebookTabChanged>>")
         self.main_view.actors_tab_control.unbind("<<NotebookTabChanged>>")
         self.main_view.tabControl.select(self.main_view.main_tab)
         self.main_view.set_tabs_enabled(False)
         self.main_view.simulation_control_frame.set_connected(False)
-        self.main_view.simulation_control_frame.scenario_frame.set_connected(
+        self.main_view.simulation_control_frame.configuration_frame.set_connected(
             False
         )
-        self.main_view.main_view.dashboard_frame.show_context("Disconnected")
+        self.main_view.main_view.dashboard_frame.show_context("Disconnecting")
         self.movement_control.request_close("CARLA disconnecting")
         self.close_spectator_preview()
         self.carla.stop_simulation_control()
@@ -250,7 +269,7 @@ class Manager(tk.Tk):
             or self.disconnecting
             or self.closing
             or self.world_changing
-            or self.scenario_loading
+            or self.configuration_loading
             or self.carla is None
         ):
             return
@@ -298,9 +317,9 @@ class Manager(tk.Tk):
             and not self.disconnecting
             and not self.closing
             and not self.world_changing
-            and not self.scenario_saving
-            and not self.scenario_clearing
-            and not self.scenario_loading
+            and not self.configuration_saving
+            and not self.configuration_clearing
+            and not self.configuration_loading
             and self.carla is not None
         )
 
@@ -310,8 +329,25 @@ class Manager(tk.Tk):
         self.main_view.main_view.connection_frame.set_sync_pending()
         self.carla.sync_world("manual")
 
-    def confirm_take_actor_ownership(self, runtime_id, type_id):
+    def take_selected_actor_ownership(self, tree):
         if not self._simulation_control_available():
+            return
+        selected = tree.selection()
+        if not selected:
+            messagebox.showinfo("Take Ownership", "Select an actor first.")
+            return
+        runtime_id = int(tree.item(selected[0], "values")[1])
+        with self.database.lock:
+            actor = self.database.actors_db.actors_db.get(runtime_id)
+            if actor is None:
+                actor = self.database.sensors_db.sensors_db.get(runtime_id)
+            ownership = actor.ownership if actor is not None else None
+            type_id = actor.blueprint_id if actor is not None else ""
+        if ownership == ActorOwnership.MANAGED:
+            messagebox.showinfo("Take Ownership", "The actor is already managed by this GUI.")
+            return
+        if ownership != ActorOwnership.EXTERNAL:
+            messagebox.showwarning("Take Ownership", "The selected actor is unavailable for adoption.")
             return
         confirmed = messagebox.askyesno(
             "Take Ownership",
@@ -331,32 +367,29 @@ class Manager(tk.Tk):
             return False
         if movement_control:
             self.pending_movement_control_actor_id = int(runtime_id)
-        dashboard = self.main_view.main_view.dashboard_frame
-        dashboard.set_adoption_pending(True)
-        dashboard.adoption_status_var.set("Taking ownership...")
         return True
 
-    def save_scenario(self, name, path, file_format):
+    def save_configuration(self, name, path, file_format):
         if not self._simulation_control_available():
             return
-        accepted = self.carla.save_scenario(name, path, file_format)
+        accepted = self.carla.save_configuration(name, path, file_format)
         if accepted:
-            self.scenario_saving = True
-            self.main_view.simulation_control_frame.scenario_frame.set_pending()
+            self.configuration_saving = True
+            self.main_view.simulation_control_frame.configuration_frame.set_pending()
 
     def prepare_clear_world(self, mode):
         if not self._simulation_control_available():
             return
         accepted = self.carla.prepare_clear_world(mode)
         if accepted:
-            self.scenario_clearing = True
+            self.configuration_clearing = True
             self.main_view.simulation_control_frame.set_external_busy(True)
-            self.main_view.simulation_control_frame.scenario_frame.set_clear_pending()
+            self.main_view.simulation_control_frame.configuration_frame.set_clear_pending()
             self.main_view.main_view.dashboard_frame.show_context(
                 "Clear World preflight"
             )
 
-    def load_scenario(self):
+    def load_configuration(self):
         if not self._simulation_control_available():
             return
         path = filedialog.askopenfilename(
@@ -372,14 +405,14 @@ class Manager(tk.Tk):
         if not path:
             return
 
-        accepted = self.carla.prepare_load_scenario(path)
+        accepted = self.carla.prepare_load_configuration(path)
         if not accepted:
             return
-        self.scenario_loading = True
-        self.scenario_load_plan = None
+        self.configuration_loading = True
+        self.configuration_load_plan = None
         simulation_frame = self.main_view.simulation_control_frame
         simulation_frame.set_external_busy(True)
-        simulation_frame.scenario_frame.set_load_pending()
+        simulation_frame.configuration_frame.set_load_pending()
         self.main_view.main_view.dashboard_frame.show_context(
             "Configuration Load preflight"
         )
@@ -453,8 +486,8 @@ class Manager(tk.Tk):
         return "\n".join(lines)
 
     def _handle_load_preflight(self, plan):
-        frame = self.main_view.simulation_control_frame.scenario_frame
-        self.scenario_load_plan = plan
+        frame = self.main_view.simulation_control_frame.configuration_frame
+        self.configuration_load_plan = plan
         frame.show_load_preflight(plan)
         if plan.get("critical_problems"):
             self._finish_load_gui()
@@ -484,7 +517,7 @@ class Manager(tk.Tk):
             self._finish_load_gui()
             frame.show_load_error("The CARLA connection is no longer available.")
             return
-        accepted = controller.execute_load_scenario(
+        accepted = controller.execute_load_configuration(
             plan.get("token"),
             confirmed=True,
         )
@@ -500,8 +533,8 @@ class Manager(tk.Tk):
             )
 
     def _finish_load_gui(self):
-        self.scenario_loading = False
-        self.scenario_load_plan = None
+        self.configuration_loading = False
+        self.configuration_load_plan = None
         if self.connected and not self.disconnecting and not self.closing:
             self.main_view.simulation_control_frame.set_external_busy(False)
             self.main_view.main_view.connection_frame.update_connection_state(
@@ -632,9 +665,9 @@ class Manager(tk.Tk):
         return "\n".join(lines)
 
     def _handle_clear_preflight(self, plan):
-        frame = self.main_view.simulation_control_frame.scenario_frame
+        frame = self.main_view.simulation_control_frame.configuration_frame
         if plan.get("world_already_clear"):
-            self.scenario_clearing = False
+            self.configuration_clearing = False
             self.main_view.simulation_control_frame.set_external_busy(False)
             self.main_view.main_view.dashboard_frame.clear_context()
             frame.show_clear_report({
@@ -674,7 +707,7 @@ class Manager(tk.Tk):
         )
 
     def _finish_clear_gui(self):
-        self.scenario_clearing = False
+        self.configuration_clearing = False
         if self.connected and not self.disconnecting and not self.closing:
             self.main_view.simulation_control_frame.set_external_busy(False)
             self.main_view.main_view.connection_frame.update_connection_state(
@@ -722,7 +755,7 @@ class Manager(tk.Tk):
         except queue.Empty:
             pass
 
-        self._check_scenario_events()
+        self._check_configuration_events()
 
         self._refresh_dashboard()
         self.movement_control.poll()
@@ -733,10 +766,10 @@ class Manager(tk.Tk):
                 self.check_simulation_events,
             )
 
-    def _check_scenario_events(self):
+    def _check_configuration_events(self):
         try:
             while True:
-                status, data = self.database.scenario_event_queue.get_nowait()
+                status, data = self.database.configuration_event_queue.get_nowait()
                 if status == "world_sync_completed":
                     if self.connected and not self.disconnecting and not self.closing:
                         if not self._world_sync_report_is_current(data):
@@ -776,24 +809,19 @@ class Manager(tk.Tk):
                             self.pending_movement_control_actor_id = None
                         self._refresh_actor_tables()
                         self._refresh_dashboard()
-                        dashboard = self.main_view.main_view.dashboard_frame
-                        dashboard.set_adoption_pending(False)
-                        dashboard.show_adoption_result(data)
                         warnings = data.get("warnings") or []
                         details = data.get("message", "")
                         if warnings:
                             details += "\n\nWarnings:\n" + "\n".join(
                                 f"- {warning}" for warning in warnings
                             )
-                        if data.get("status") == "success":
-                            messagebox.showinfo("Take Ownership", details)
-                        elif data.get("status") == "already_managed":
+                        if data.get("status") in ("success", "already_managed"):
                             messagebox.showinfo("Take Ownership", details)
                         else:
                             messagebox.showwarning("Take Ownership", details)
                         if continue_with_movement and data.get("success"):
                             self.open_movement_control(runtime_id)
-                elif status == "scenario_operation_blocked":
+                elif status == "configuration_operation_blocked":
                     if not self.closing:
                         messagebox.showinfo(
                             "Configuration operation",
@@ -802,11 +830,11 @@ class Manager(tk.Tk):
                                 "Another configuration operation is pending.",
                             ),
                         )
-                elif status == "scenario_save_completed":
-                    self.scenario_saving = False
+                elif status == "configuration_save_completed":
+                    self.configuration_saving = False
                     if self.connected and not self.disconnecting and not self.closing:
                         self._refresh_actor_tables()
-                        self.main_view.simulation_control_frame.scenario_frame.show_result(
+                        self.main_view.simulation_control_frame.configuration_frame.show_result(
                             data
                         )
                         messagebox.showinfo(
@@ -817,11 +845,11 @@ class Manager(tk.Tk):
                             "Skipped: "
                             f"{sum(data.get(field, 0) for field in ('skipped_runtime_only', 'skipped_unrestorable', 'skipped_external', 'skipped_unsupported'))}",
                         )
-                elif status == "scenario_save_error":
-                    self.scenario_saving = False
+                elif status == "configuration_save_error":
+                    self.configuration_saving = False
                     if not self.closing:
                         message = data.get("message", "Unknown save error")
-                        self.main_view.simulation_control_frame.scenario_frame.show_error(
+                        self.main_view.simulation_control_frame.configuration_frame.show_error(
                             message
                         )
                         messagebox.showerror("Save Configuration", message)
@@ -832,7 +860,7 @@ class Manager(tk.Tk):
                     self._finish_clear_gui()
                     if not self.closing:
                         frame = (
-                            self.main_view.simulation_control_frame.scenario_frame
+                            self.main_view.simulation_control_frame.configuration_frame
                         )
                         frame.show_clear_report(data)
                         if data.get("status") != "cancelled":
@@ -859,19 +887,19 @@ class Manager(tk.Tk):
                             "message",
                             "Unknown Clear World error",
                         )
-                        self.main_view.simulation_control_frame.scenario_frame.show_clear_error(
+                        self.main_view.simulation_control_frame.configuration_frame.show_clear_error(
                             message
                         )
                         messagebox.showerror("Clear World", message)
-                elif status == "scenario_load_preflight_completed":
+                elif status == "configuration_load_preflight_completed":
                     if (
-                        self.scenario_loading
+                        self.configuration_loading
                         and self.connected
                         and not self.disconnecting
                         and not self.closing
                     ):
                         self._handle_load_preflight(data)
-                elif status == "scenario_load_preflight_error":
+                elif status == "configuration_load_preflight_error":
                     self._finish_load_gui()
                     if not self.closing:
                         message = data.get(
@@ -879,15 +907,15 @@ class Manager(tk.Tk):
                             "Configuration Load preflight failed.",
                         )
                         frame = (
-                            self.main_view.simulation_control_frame.scenario_frame
+                            self.main_view.simulation_control_frame.configuration_frame
                         )
                         frame.show_load_error(message)
                         messagebox.showerror(
                             "Load Configuration preflight",
                             message,
                         )
-                elif status == "scenario_load_plan_invalidated":
-                    if self.scenario_loading:
+                elif status == "configuration_load_plan_invalidated":
+                    if self.configuration_loading:
                         self._finish_load_gui()
                         if not self.closing:
                             message = data.get(
@@ -895,10 +923,10 @@ class Manager(tk.Tk):
                                 "The Configuration Load plan is no longer valid.",
                             )
                             frame = (
-                                self.main_view.simulation_control_frame.scenario_frame
+                                self.main_view.simulation_control_frame.configuration_frame
                             )
                             frame.show_load_error(message)
-                elif status == "scenario_load_destructive_started":
+                elif status == "configuration_load_destructive_started":
                     if self.connected and not self.disconnecting and not self.closing:
                         self.movement_control.request_close("Configuration Load")
                         if self.spectator_preview.request_stop():
@@ -906,11 +934,11 @@ class Manager(tk.Tk):
                         self.main_view.main_view.dashboard_frame.show_context(
                             "Loading Configuration"
                         )
-                elif status == "scenario_load_completed":
+                elif status == "configuration_load_completed":
                     self._finish_load_gui()
                     if not self.closing:
                         frame = (
-                            self.main_view.simulation_control_frame.scenario_frame
+                            self.main_view.simulation_control_frame.configuration_frame
                         )
                         frame.show_load_report(data)
                         if (
@@ -918,7 +946,7 @@ class Manager(tk.Tk):
                             and not self.disconnecting
                             and data.get("status") != "cancelled"
                         ):
-                            self._refresh_after_scenario_load(data)
+                            self._refresh_after_configuration_load(data)
                         message = self._load_report_message(data)
                         status_value = data.get("status", "failed")
                         if status_value == "success":
@@ -932,14 +960,14 @@ class Manager(tk.Tk):
                             messagebox.showinfo("Load Configuration cancelled", message)
                         else:
                             messagebox.showerror("Load Configuration failed", message)
-                elif status == "scenario_load_error":
+                elif status == "configuration_load_error":
                     self._finish_load_gui()
                     if not self.closing:
                         message = data.get(
                             "message",
                             "Configuration Load failed.",
                         )
-                        self.main_view.simulation_control_frame.scenario_frame.show_load_error(
+                        self.main_view.simulation_control_frame.configuration_frame.show_load_error(
                             message
                         )
                         messagebox.showerror(
@@ -1012,7 +1040,7 @@ class Manager(tk.Tk):
                 actor_frame.update_spawn_point()
         self._refresh_dashboard()
 
-    def _refresh_after_scenario_load(self, report):
+    def _refresh_after_configuration_load(self, report):
         self._refresh_actor_tables()
         world_frame = self.main_view.world_weather_frame
         if world_frame is not None:
@@ -1242,9 +1270,9 @@ class Manager(tk.Tk):
             not self.connected
             or self.disconnecting
             or self.closing
-            or self.scenario_saving
-            or self.scenario_clearing
-            or self.scenario_loading
+            or self.configuration_saving
+            or self.configuration_clearing
+            or self.configuration_loading
         ):
             return False
         confirmed = messagebox.askyesno(
@@ -1257,7 +1285,7 @@ class Manager(tk.Tk):
             return False
         self.world_changing = True
         self.main_view.main_view.connection_frame.set_sync_pending()
-        self.main_view.simulation_control_frame.scenario_frame.set_connected(
+        self.main_view.simulation_control_frame.configuration_frame.set_connected(
             False
         )
         self.movement_control.request_close("World is changing")
@@ -1273,7 +1301,7 @@ class Manager(tk.Tk):
     def finish_world_change(self):
         self.world_changing = False
         self.main_view.main_view.connection_frame.update_connection_state(True)
-        self.main_view.simulation_control_frame.scenario_frame.set_connected(
+        self.main_view.simulation_control_frame.configuration_frame.set_connected(
             True
         )
         self.main_view.simulation_control_frame.set_external_busy(False)

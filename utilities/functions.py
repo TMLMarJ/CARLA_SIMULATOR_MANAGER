@@ -2,7 +2,7 @@ from typing import Dict
 import time
 
 import carla
-from models.scenarios import ActorOwnership
+from models.world_configurations import ActorOwnership
 
 
 def actor_ownership_status(actor_info):

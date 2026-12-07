@@ -2,8 +2,8 @@ import collections
 import math
 import time
 
-from models.scenarios import ActorOwnership
-from scenarios.classifier import ActorClassifier
+from models.world_configurations import ActorOwnership
+from world_configurations.classifier import ActorClassifier
 
 
 class SimulationFpsTracker:

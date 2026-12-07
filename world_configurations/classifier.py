@@ -1,4 +1,4 @@
-from models.scenarios import ActorCategory
+from models.world_configurations import ActorCategory
 
 
 class ActorClassifier:

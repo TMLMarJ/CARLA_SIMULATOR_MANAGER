@@ -2,15 +2,15 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from scenarios.paths import (
-    UnknownScenarioExtensionError,
-    normalize_scenario_path,
-    scenario_path_for_name,
-    sanitize_scenario_filename,
+from world_configurations.paths import (
+    UnknownConfigurationExtensionError,
+    normalize_configuration_path,
+    configuration_path_for_name,
+    sanitize_configuration_filename,
 )
 from simulation.manager import SimulationManager
 
-class ScenarioSaveFrame(ttk.LabelFrame):
+class ConfigurationManagementFrame(ttk.LabelFrame):
     def __init__(self, parent, manager):
         super().__init__(
             parent,
@@ -143,7 +143,7 @@ class ScenarioSaveFrame(ttk.LabelFrame):
         self.load_button = ttk.Button(
             self,
             text="Load Configuration",
-            command=self.load_scenario,
+            command=self.load_configuration,
             state="disabled",
         )
         self.load_button.grid(
@@ -168,7 +168,7 @@ class ScenarioSaveFrame(ttk.LabelFrame):
             title="Save CARLA configuration",
             defaultextension=extension,
             initialfile=(
-                f"{sanitize_scenario_filename(self.name_var.get())}"
+                f"{sanitize_configuration_filename(self.name_var.get())}"
                 f"{extension}"
             ),
             filetypes=filetypes,
@@ -177,7 +177,7 @@ class ScenarioSaveFrame(ttk.LabelFrame):
             if self._set_normalized_path(path, confirm_unknown=True):
                 self._path_filename_manual = (
                     Path(self.path_var.get()).stem.casefold()
-                    != sanitize_scenario_filename(
+                    != sanitize_configuration_filename(
                         self.name_var.get()
                     ).casefold()
                 )
@@ -189,7 +189,7 @@ class ScenarioSaveFrame(ttk.LabelFrame):
     def _on_name_changed(self, *_args):
         if self._path_filename_manual:
             return
-        target = scenario_path_for_name(
+        target = configuration_path_for_name(
             self.path_var.get(),
             self.name_var.get(),
             self.format_var.get(),
@@ -204,7 +204,7 @@ class ScenarioSaveFrame(ttk.LabelFrame):
         if not path:
             self._path_filename_manual = False
             return
-        expected = sanitize_scenario_filename(self.name_var.get())
+        expected = sanitize_configuration_filename(self.name_var.get())
         self._path_filename_manual = (
             Path(path).stem.casefold() != expected.casefold()
         )
@@ -227,8 +227,8 @@ class ScenarioSaveFrame(ttk.LabelFrame):
     def _set_normalized_path(self, path, confirm_unknown):
         file_format = self.format_var.get().strip().lower()
         try:
-            target = normalize_scenario_path(path, file_format)
-        except UnknownScenarioExtensionError as error:
+            target = normalize_configuration_path(path, file_format)
+        except UnknownConfigurationExtensionError as error:
             if not confirm_unknown:
                 messagebox.showwarning(
                     "Configuration file extension",
@@ -240,7 +240,7 @@ class ScenarioSaveFrame(ttk.LabelFrame):
                 f"{error}\n\nUse the suggested file name?",
             ):
                 return False
-            target = normalize_scenario_path(
+            target = normalize_configuration_path(
                 path,
                 file_format,
                 allow_unknown=True,
@@ -280,7 +280,7 @@ class ScenarioSaveFrame(ttk.LabelFrame):
             return
         if target.exists():
             self._overwrite_confirmed_path = target_key
-        self.manager.save_scenario(
+        self.manager.save_configuration(
             name,
             self.path_var.get(),
             file_format,
@@ -293,8 +293,8 @@ class ScenarioSaveFrame(ttk.LabelFrame):
     def clear_world(self):
         self.manager.prepare_clear_world(self.clear_mode_var.get())
 
-    def load_scenario(self):
-        self.manager.load_scenario()
+    def load_configuration(self):
+        self.manager.load_configuration()
 
     def set_connected(self, connected):
         self.connected = bool(connected)
@@ -727,8 +727,8 @@ class SimulationControlFrame(ttk.Frame):
         for column in (0, 1, 2, 4, 5):
             control_frame.grid_columnconfigure(column, weight=1)
 
-        self.scenario_frame = ScenarioSaveFrame(self, self.manager)
-        self.scenario_frame.grid(
+        self.configuration_frame = ConfigurationManagementFrame(self, self.manager)
+        self.configuration_frame.grid(
             row=3,
             column=0,
             columnspan=6,

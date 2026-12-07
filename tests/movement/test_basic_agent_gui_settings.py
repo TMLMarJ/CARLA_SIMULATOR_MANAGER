@@ -191,7 +191,7 @@ class BasicAgentGuiSettingsTests(unittest.TestCase):
 
     def test_controller_copies_settings_into_worker_command(self):
         controller = object.__new__(CarlaController)
-        controller._scenario_mutation_blocked = Mock(return_value=False)
+        controller._configuration_mutation_blocked = Mock(return_value=False)
         controller._managed_operation_allowed = Mock(return_value=True)
         controller._queue_movement_command = Mock(return_value=True)
         settings = {

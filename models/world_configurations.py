@@ -1,4 +1,8 @@
-# Canonical implementation; the legacy path is a compatibility shim.
+"""Persisted world-configuration schema models.
+
+The serialized schema name and ``scenario_id`` fields are intentionally kept
+for compatibility with configuration files created by earlier releases.
+"""
 from dataclasses import asdict, dataclass, field
 
 
@@ -26,7 +30,7 @@ class ActorOwnership:
 class ActorOrigin:
     GUI_SPAWNED = "gui_spawned"
     SERVER_DISCOVERED = "server_discovered"
-    SCENARIO_LOADED = "scenario_loaded"
+    CONFIGURATION_LOADED = "scenario_loaded"
     INTERNAL_PREVIEW = "internal_preview"
     ADOPTED_EXTERNAL = "adopted_external"
 
@@ -76,7 +80,7 @@ class WorldSyncReport:
 
 
 @dataclass
-class ScenarioMetadata:
+class ConfigurationMetadata:
     name: str
     created_at: str
     carla_version: str
@@ -84,7 +88,7 @@ class ScenarioMetadata:
 
 
 @dataclass
-class ScenarioWorld:
+class ConfigurationWorld:
     map: str
     captured_world_id: int | None
     weather: dict
@@ -99,7 +103,7 @@ class ActorCompleteness:
 
 
 @dataclass
-class ScenarioActor:
+class ConfigurationActor:
     scenario_id: str
     captured_runtime_id: int
     user_name: str
@@ -138,12 +142,12 @@ class CaptureReport:
 
 
 @dataclass
-class ScenarioDocument:
+class ConfigurationDocument:
     schema: str = field(default=SCENARIO_SCHEMA, init=False)
     schema_version: int = field(default=SCENARIO_SCHEMA_VERSION, init=False)
-    metadata: ScenarioMetadata
-    world: ScenarioWorld
-    actors: list[ScenarioActor]
+    metadata: ConfigurationMetadata
+    world: ConfigurationWorld
+    actors: list[ConfigurationActor]
     capture_report: CaptureReport
 
     def to_dict(self):

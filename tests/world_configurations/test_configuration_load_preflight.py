@@ -7,14 +7,14 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from core.controller import CarlaController
-from scenarios.loader import (
+from world_configurations.loader import (
     BlueprintAvailability,
     LoadReadiness,
-    ScenarioLoader,
+    ConfigurationLoader,
 )
-from scenarios.serialization import ScenarioSerializer
-from scenarios.validation import ScenarioValidationError
-from tests.scenarios.test_scenario_serialization import UUID_2, valid_document
+from world_configurations.serialization import ConfigurationSerializer
+from world_configurations.validation import ConfigurationValidationError
+from tests.world_configurations.test_configuration_serialization import UUID_2, valid_document
 
 
 class FakeAttribute:
@@ -105,9 +105,9 @@ def add_sensor(document):
     return sensor
 
 
-class ScenarioLoadPreflightTests(unittest.TestCase):
+class ConfigurationLoadPreflightTests(unittest.TestCase):
     def setUp(self):
-        self.loader = ScenarioLoader()
+        self.loader = ConfigurationLoader()
         self.world = FakeWorld()
         self.maps = ["/Game/Carla/Maps/Town03", "/Game/Carla/Maps/Town04"]
 
@@ -116,7 +116,7 @@ class ScenarioLoadPreflightTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         path = Path(directory.name) / f"scenario{suffix}"
         path.write_text(
-            ScenarioSerializer().serialize(
+            ConfigurationSerializer().serialize(
                 document,
                 "json" if suffix == ".json" else "yaml",
             ),
@@ -162,7 +162,7 @@ class ScenarioLoadPreflightTests(unittest.TestCase):
     def test_rejects_unsupported_schema_version(self):
         document = valid_document()
         document["schema_version"] = 99
-        with self.assertRaises(ScenarioValidationError):
+        with self.assertRaises(ConfigurationValidationError):
             self.prepare(document)
 
     def test_missing_map_blocks_plan(self):
@@ -202,7 +202,7 @@ class ScenarioLoadPreflightTests(unittest.TestCase):
         document = valid_document()
         sensor = add_sensor(document)
         sensor["parent_scenario_id"] = "33333333-3333-4333-8333-333333333333"
-        with self.assertRaises(ScenarioValidationError):
+        with self.assertRaises(ConfigurationValidationError):
             self.prepare(document)
 
     def test_read_only_attribute_is_reported_but_not_blocking(self):
@@ -227,19 +227,19 @@ class ScenarioLoadPreflightTests(unittest.TestCase):
     def test_plan_is_invalidated_after_episode_change(self):
         plan = self.prepare(valid_document())
         controller = CarlaController.__new__(CarlaController)
-        controller.scenario_operation_lock = threading.Lock()
-        controller.scenario_operation_kind = None
+        controller.configuration_operation_lock = threading.Lock()
+        controller.configuration_operation_kind = None
         controller.active_load_plan = plan
         controller.database = SimpleNamespace(
-            scenario_event_queue=queue.Queue(),
+            configuration_event_queue=queue.Queue(),
         )
         changed_world = FakeWorld(world_id=plan.world_id + 1)
         self.assertTrue(
             controller._invalidate_load_plan_if_episode_changed(changed_world)
         )
         self.assertIsNone(controller.active_load_plan)
-        event, payload = controller.database.scenario_event_queue.get_nowait()
-        self.assertEqual("scenario_load_plan_invalidated", event)
+        event, payload = controller.database.configuration_event_queue.get_nowait()
+        self.assertEqual("configuration_load_plan_invalidated", event)
         self.assertEqual("world_episode_changed", payload["reason"])
 
 

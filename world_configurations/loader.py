@@ -2,18 +2,18 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from scenarios.converters import (
+from world_configurations.converters import (
     VEHICLE_PHYSICS_FIELDS,
     WHEEL_PHYSICS_FIELDS,
     blueprint_value_to_string,
 )
-from models.scenarios import (
+from models.world_configurations import (
     ActorCategory,
     ActorOwnership,
     ConfigurationStatus,
 )
-from scenarios.serialization import ScenarioSerializer
-from scenarios.validation import ScenarioValidator
+from world_configurations.serialization import ConfigurationSerializer
+from world_configurations.validation import ConfigurationValidator
 from utilities.map_names import (
     AmbiguousMapError,
     map_basename,
@@ -36,7 +36,7 @@ class BlueprintAvailability:
 
 
 @dataclass
-class ScenarioLoadActorPlan:
+class ConfigurationLoadActorPlan:
     scenario_id: str
     user_name: str
     category: str
@@ -61,7 +61,7 @@ class ScenarioLoadActorPlan:
 
 
 @dataclass
-class ScenarioLoadPlan:
+class ConfigurationLoadPlan:
     token: str
     source_path: str
     metadata: dict
@@ -79,7 +79,7 @@ class ScenarioLoadPlan:
     skipped_dependencies: int = 0
     skipped_actors: list[dict] = field(default_factory=list)
     creation_order: list[str] = field(default_factory=list)
-    actors: list[ScenarioLoadActorPlan] = field(default_factory=list)
+    actors: list[ConfigurationLoadActorPlan] = field(default_factory=list)
     critical_problems: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     unverified_items: list[str] = field(default_factory=list)
@@ -97,7 +97,7 @@ class ScenarioLoadPlan:
         return result
 
 
-class ScenarioLoader:
+class ConfigurationLoader:
     """Builds an observational load plan without mutating the CARLA world."""
 
     ATTACHMENT_TYPES = {
@@ -122,15 +122,15 @@ class ScenarioLoader:
     }
 
     def __init__(self, serializer=None, validator=None):
-        self.serializer = serializer or ScenarioSerializer()
-        self.validator = validator or ScenarioValidator()
+        self.serializer = serializer or ConfigurationSerializer()
+        self.validator = validator or ConfigurationValidator()
 
     def prepare(self, path, world, available_maps, blueprint_library,
                 server_version=None):
         source = Path(path)
         document, source_sha256 = self.serializer.read_snapshot(source)
         document = self.validator.validate(document)
-        eligible_actors, skipped_actors = self._scenario_scope(
+        eligible_actors, skipped_actors = self._configuration_scope(
             document["actors"]
         )
 
@@ -150,7 +150,7 @@ class ScenarioLoader:
         map_available = (
             None if available_maps is None else resolved_map is not None
         )
-        plan = ScenarioLoadPlan(
+        plan = ConfigurationLoadPlan(
             token=str(uuid.uuid4()),
             source_path=str(source.resolve()),
             metadata=dict(document["metadata"]),
@@ -205,7 +205,7 @@ class ScenarioLoader:
         if skipped_actors:
             plan.warnings.append(
                 f"{len(skipped_actors)} actor(s) from the source document "
-                "are outside the managed Scenario Load scope and will not "
+                "are outside the managed Configuration Load scope and will not "
                 "be spawned."
             )
 
@@ -216,7 +216,7 @@ class ScenarioLoader:
         )
         if server_version and str(server_version) != str(captured_version):
             plan.warnings.append(
-                "Scenario CARLA version "
+                "Configuration CARLA version "
                 f"'{captured_version}' differs from server version "
                 f"'{server_version}'; available blueprints, attributes and "
                 "settings will be validated against the connected server."
@@ -255,7 +255,7 @@ class ScenarioLoader:
         return plan
 
     @classmethod
-    def _scenario_scope(cls, actors):
+    def _configuration_scope(cls, actors):
         eligible = {}
         skipped = []
         for actor in actors:
@@ -304,7 +304,7 @@ class ScenarioLoader:
 
     def _prepare_actor(self, actor, actor_by_id, blueprint_library,
                        map_change_required, physics_verified):
-        item = ScenarioLoadActorPlan(
+        item = ConfigurationLoadActorPlan(
             scenario_id=actor["scenario_id"],
             user_name=actor["user_name"],
             category=actor["category"],
@@ -417,7 +417,7 @@ class ScenarioLoader:
             elif attachment not in self.ATTACHMENT_TYPES:
                 item.critical_problems.append(
                     f"Sensor attachment type '{attachment}' is not recognized; "
-                    "the scenario cannot be restored safely."
+                    "the configuration cannot be restored safely."
                 )
 
     def _inspect_completeness(self, actor, item):

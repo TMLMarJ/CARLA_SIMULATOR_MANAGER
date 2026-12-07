@@ -119,8 +119,15 @@ class CustomSensorFrame(tk.Frame):
             command=self.preview_sensor,
             width=18
         ).pack(
-            side="left"
+            side="left", padx=(0, 10)
         )
+
+        ttk.Button(
+            button_frame,
+            text="Take Ownership",
+            command=lambda: self.controller.take_selected_actor_ownership(self.tree),
+            width=18,
+        ).pack(side="left")
 
     def edit_name(self, event):
         if self.tree.identify("region", event.x, event.y) != "cell":

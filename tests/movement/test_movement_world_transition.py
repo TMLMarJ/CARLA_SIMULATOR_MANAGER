@@ -337,7 +337,7 @@ class WorkerWorldChangeCleanupTests(unittest.TestCase):
             walker_ai_states=walker_states,
             world_changed=False,
             world_change_error=None,
-            scenario_event_queue=queue.Queue(),
+            configuration_event_queue=queue.Queue(),
             simulation_event_queue=queue.Queue(),
             movement_event_queue=queue.Queue(),
         )
@@ -799,22 +799,19 @@ class WorldChangeGuiBoundaryTests(unittest.TestCase):
             "dust_storm": 14.0,
         }
         world = Mock()
-        frame = SimpleNamespace(
-            database=SimpleNamespace(
-                lock=threading.Lock(),
-                actual_weather_data=weather,
-                world=world,
-            )
+        frame = CustomWorldAndWeatherFrame.__new__(CustomWorldAndWeatherFrame)
+        frame.database = SimpleNamespace(
+            lock=threading.Lock(),
+            actual_weather_data=weather,
+            world=world,
         )
-        for name in weather:
-            setattr(frame, f"{name}_var", Mock())
+        frame.weather_fields = {name: Mock() for name in weather}
 
         CustomWorldAndWeatherFrame.reset_weather(frame)
 
         world.get_weather.assert_not_called()
         for name, value in weather.items():
-            variable = getattr(frame, f"{name}_var")
-            self.assertEqual(value, variable.set.call_args_list[-1].kwargs["value"])
+            frame.weather_fields[name].set_value.assert_called_once_with(value)
 
 
 if __name__ == "__main__":

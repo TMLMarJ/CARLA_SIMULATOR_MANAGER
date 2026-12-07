@@ -93,7 +93,7 @@ epizodu.
 
 Publiczne metody `CarlaController`, np. `spawn_actor()`, `change_world()`, `attach_sensor()` czy `apply_simulation_settings()`, walidują podstawowe warunki i umieszczają `(command_name, payload)` w `command_queue`.
 
-`core.command_bus.CommandBus` opakowuje istniejące kolejki bez zmiany ich publicznej dostępności. Najpierw pobierana jest kolejka priorytetowa, a wewnątrz każdej kolejki zachowane jest FIFO. `CommandDispatcher` obsługuje zarejestrowane komendy World/Actors/Sensors i wywołuje handler bezpośrednio w tej samej iteracji workera. Komendy Movement, Simulation i Scenario są routowane przez koordynator do odziedziczonych implementacji z `movement.runtime`, `simulation.runtime` i `scenarios.runtime`.
+`core.command_bus.CommandBus` opakowuje istniejące kolejki bez zmiany ich publicznej dostępności. Najpierw pobierana jest kolejka priorytetowa, a wewnątrz każdej kolejki zachowane jest FIFO. `CommandDispatcher` obsługuje zarejestrowane komendy World/Actors/Sensors i wywołuje handler bezpośrednio w tej samej iteracji workera. Komendy Movement, Simulation i Configuration są routowane przez koordynator do odziedziczonych implementacji z `movement.runtime`, `simulation.runtime` i `world_configurations.runtime`.
 
 Delegowany przepływ ma postać: `GUI → publiczne API CarlaController → CommandBus → CommandDispatcher → usługa → CARLA`. Wyjątki nie są ukrywane przez dispatcher; trafiają do istniejącego centralnego error boundary lub do zachowanej obsługi błędów konkretnej operacji.
 
@@ -104,7 +104,7 @@ Pętla kontrolera nie jest wyłącznie konsumentem kolejki. Między poleceniami 
 - `SimulationRuntime._service_simulation()` — lokalne ticki lub obserwację ramek;
 - metody `MovementRuntime` — sterowanie manualne, nawigację pojazdu i pieszych;
 - `SimulationRuntime._service_dashboard()` — okresową aktualizację monitoringu;
-- `ScenarioRuntime` — kontrolę planów i synchronizację scenariusza; kontroler nadal koordynuje pozostałe zasoby podglądu.
+- `ConfigurationRuntime` — kontrolę planów i synchronizację konfiguracji; kontroler nadal koordynuje pozostałe zasoby podglądu.
 
 ## Wyniki i aktualizacja GUI
 
@@ -117,7 +117,7 @@ Kontroler publikuje wyniki do kolejek w `DataStorage`:
 | `sensor_event_queue` | start/błąd podglądu i operacje sensora | `CustomSensorFrame` |
 | `movement_event_queue` | stan podglądu, kontroli, AI i celu | `movement.session.MovementControlSessionManager` |
 | `simulation_event_queue` | ustawienia i stan kontrolera ticków | `Manager.check_simulation_events()` |
-| `scenario_event_queue` | synchronizacja, save/load/clear, adoption | `Manager._check_scenario_events()` |
+| `configuration_event_queue` | synchronizacja, save/load/clear, adoption | `Manager._check_configuration_events()` |
 
 Callbacki danych sensorów zapisują wyniki do klas z `preview.sensor_buffers`, które używają blokad i nie importują Tkinter. Okna z `gui.windows.sensor_preview` pobierają migawki przez cykliczne `after()` i anulują zadania podczas zamykania; callback CARLA nie modyfikuje widgetów.
 | `map_preview_event_queue` | `map_preview_ready`, `map_preview_failed` | `CustomWorldAndWeatherFrame` |

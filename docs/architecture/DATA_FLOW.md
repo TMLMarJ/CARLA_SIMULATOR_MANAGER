@@ -12,7 +12,7 @@ CARLA Server przechowuje bieżący stan świata i aktorów. Aplikacja buduje lok
 flowchart LR
     CARLA["CARLA Server\nstan runtime"] -->|odczyt i synchronizacja| CC[CarlaController]
     CC -->|synchroniczna delegacja| Services[World / Actors / Sensors services]
-    CC -->|synchroniczne handlery| Runtime[Movement / Simulation / Scenario runtime]
+    CC -->|synchroniczne handlery| Runtime[Movement / Simulation / Configuration runtime]
     Services -->|rekordy i migawki| DS[DataStorage]
     Services -->|RPC w wątku kontrolera| CARLA
     Runtime -->|stan i zdarzenia| DS
@@ -21,13 +21,13 @@ flowchart LR
     GUI -->|żądania użytkownika| CC
     CC -->|mutacje| CARLA
 
-    DS --> Capture[ScenarioCapture]
+    DS --> Capture[ConfigurationCapture]
     CARLA --> Capture
-    Capture --> Validate[ScenarioValidator]
+    Capture --> Validate[ConfigurationValidator]
     Validate --> File["JSON / YAML"]
 
-    File --> Loader[ScenarioLoader preflight]
-    Loader --> Restore[ScenarioRestorer]
+    File --> Loader[ConfigurationLoader preflight]
+    Loader --> Restore[ConfigurationRestorer]
     Restore -->|spawn i settings| CARLA
     Restore -->|rejestracja| DS
 ```
@@ -44,7 +44,7 @@ flowchart LR
 | Stan ruchu zarządzanego | kontroler i rzeczywisty aktor CARLA | `vehicle_control_states`, `walker_ai_states` | Dla aktora external stan może być oznaczony jako nieznany. |
 | Stan kontroli symulacji | `SimulationManager` oraz CARLA settings/frame | `simulation_control_state` | Migawka jest publikowana do GUI. |
 | Dashboard | wyliczenia `SimulationDashboardMonitor` | cztery słowniki snapshotów w `DataStorage` | Dane pochodne, nie źródło do mutacji świata. |
-| Konfiguracja na dysku | plik JSON/YAML | `ScenarioDocument`/słowniki | Przy Load Configuration plik opisuje stan docelowy, ale podlega preflight i ponownej walidacji. |
+| Konfiguracja na dysku | plik JSON/YAML | `ConfigurationDocument`/słowniki | Przy Load Configuration plik opisuje stan docelowy, ale podlega preflight i ponownej walidacji. |
 | Podgląd mapy | geometria `carla.Map` | PNG w per-user LocalAppData/XDG Cache | Cache jest pochodny; dawne katalogi projektu pozostają źródłem odczytu zgodności. |
 
 ## `DataStorage`
@@ -53,7 +53,7 @@ Implementacja znajduje się w `core/state_store.py`. Modele rekordów znajdują 
 
 ### Rejestry aktorów
 
-`DataStorage.actors_db` jest rejestrem `Actors`, a `DataStorage.sensors_db` rejestrem `Sensors`. Ich słowniki `actors_db` i `sensors_db` przechowują odpowiednio `ActorInfo` i `SensorInfo`, indeksowane runtime ID CARLA. Rekord zawiera żywą referencję do aktora oraz metadane scenariusza. `WorldSynchronizer` aktualizuje rekordy i usuwa te, których nie ma już w bieżącym świecie.
+`DataStorage.actors_db` jest rejestrem `Actors`, a `DataStorage.sensors_db` rejestrem `Sensors`. Ich słowniki `actors_db` i `sensors_db` przechowują odpowiednio `ActorInfo` i `SensorInfo`, indeksowane runtime ID CARLA. Rekord zawiera żywą referencję do aktora oraz metadane konfiguracji. `WorldSynchronizer` aktualizuje rekordy i usuwa te, których nie ma już w bieżącym świecie.
 
 `ActorOwnership.MANAGED` oznacza aktora, którym aplikacja może mutować. `EXTERNAL` oznacza aktora wykrytego na serwerze, ale nieutworzonego ani nieprzejętego przez GUI. `ActorAdopter` może po sprawdzeniu tożsamości zmienić istniejący rekord external na managed bez niszczenia aktora.
 
@@ -77,10 +77,10 @@ Synchronizacja rozdziela:
 
 - managed — lokalny rekord zachowuje ownership i metadane GUI;
 - external — rekord tworzony z danych możliwych do odczytu z serwera;
-- world infrastructure — element mapy nieuwzględniany jak zwykły aktor scenariusza;
+- world infrastructure — element mapy nieuwzględniany jak zwykły aktor konfiguracji;
 - internal preview — tymczasowy zasób aplikacji.
 
-Stan świata może zmienić się przez innego klienta w trakcie odczytu. `ScenarioCapture` jawnie raportuje, że CARLA nie dostarcza atomowego snapshotu całego świata przy aktywnych klientach zewnętrznych.
+Stan świata może zmienić się przez innego klienta w trakcie odczytu. `ConfigurationCapture` jawnie raportuje, że CARLA nie dostarcza atomowego snapshotu całego świata przy aktywnych klientach zewnętrznych.
 
 ## Dane sensorów
 
@@ -92,22 +92,22 @@ Przepływ przykładowej kamery:
 4. `SensorPreviewTop` co określony czas pobiera snapshot;
 5. GUI tworzy obiekt obrazu i aktualizuje widget.
 
-Pozostałe bufory obsługują wartości, zdarzenia (np. collision) oraz chmury punktów LiDAR/radar. Dane są ulotne i nie trafiają do pliku scenariusza.
+Pozostałe bufory obsługują wartości, zdarzenia (np. collision) oraz chmury punktów LiDAR/radar. Dane są ulotne i nie trafiają do pliku konfiguracji.
 
 ## Dane Configuration Management
 
-Implementacja przepływu jest rozdzielona między `scenarios.runtime` (orkiestracja w workerze) oraz `scenarios.capture`, `scenarios.validation`, `scenarios.serialization`, `scenarios.loader`, `scenarios.restorer`, `scenarios.cleaner`, `scenarios.synchronization` i `scenarios.adoption`. Typy dokumentu znajdują się w `models.scenarios`.
+Implementacja przepływu jest rozdzielona między `world_configurations.runtime` (orkiestracja w workerze) oraz `world_configurations.capture`, `world_configurations.validation`, `world_configurations.serialization`, `world_configurations.loader`, `world_configurations.restorer`, `world_configurations.cleaner`, `world_configurations.synchronization` i `world_configurations.adoption`. Typy dokumentu znajdują się w `models.world_configurations`.
 
-`ScenarioDocument` zawiera:
+`ConfigurationDocument` zawiera:
 
 - metadane (`name`, wersja i czas utworzenia zgodnie z modelem);
 - świat: krótka nazwa mapy, ID świata z chwili zapisu, pogoda i ustawienia symulacji;
-- listę `ScenarioActor`;
+- listę `ConfigurationActor`;
 - raport capture.
 
 Każdy aktor zapisanej konfiguracji może zawierać trwałe `scenario_id`, kategorię, nazwę, blueprint, transformację, atrybuty blueprintu, źródła danych, completeness, parent `scenario_id`, attachment, fizykę pojazdu i dane sterowania — zależnie od kategorii i dostępności informacji. `scenario_id` jest zachowaną nazwą techniczną schematu.
 
-JSON jest obsługiwany przez `json`, YAML przez `yaml.safe_dump`/`safe_load`. `ScenarioSerializer.write_atomic()` zapisuje UTF-8 do pliku tymczasowego, wykonuje `fsync`, a następnie `os.replace()`.
+JSON jest obsługiwany przez `json`, YAML przez `yaml.safe_dump`/`safe_load`. `ConfigurationSerializer.write_atomic()` zapisuje UTF-8 do pliku tymczasowego, wykonuje `fsync`, a następnie `os.replace()`.
 
 ## Save Configuration
 
@@ -116,20 +116,20 @@ sequenceDiagram
     participant GUI
     participant CC as CarlaController
     participant Sync as WorldSynchronizer
-    participant Cap as ScenarioCapture
-    participant Val as ScenarioValidator
-    participant Ser as ScenarioSerializer
+    participant Cap as ConfigurationCapture
+    participant Val as ConfigurationValidator
+    participant Ser as ConfigurationSerializer
 
-    GUI->>CC: save_scenario(name, path, format)
+    GUI->>CC: save_configuration(name, path, format)
     CC->>Sync: synchronize(reason=before_save)
     Sync-->>CC: raport synchronizacji
     CC->>Cap: capture(world, database, internal IDs)
-    Cap-->>CC: ScenarioDocument
+    Cap-->>CC: ConfigurationDocument
     CC->>Val: validate(document)
     Val-->>CC: poprawny dokument
     CC->>Ser: write_atomic(document)
     Ser-->>CC: ścieżka, format, liczba bajtów
-    CC-->>GUI: scenario_save_completed / error
+    CC-->>GUI: configuration_save_completed / error
 ```
 
 ### Zakres zapisu
@@ -150,7 +150,7 @@ Load jest dwuetapowy.
 
 ### Preflight
 
-`ScenarioLoader.prepare()`:
+`ConfigurationLoader.prepare()`:
 
 1. odczytuje plik oraz SHA-256;
 2. waliduje dokument;
@@ -158,19 +158,19 @@ Load jest dwuetapowy.
 4. sprawdza dostępność mapy, blueprintów, atrybutów, fizyki i zależności;
 5. ogranicza wejście do wspieranego zakresu managed Configuration Load;
 6. buduje kolejność topologiczną rodzic–dziecko;
-7. tworzy `ScenarioLoadPlan` z tokenem, `world_id`, statusem, ostrzeżeniami i problemami krytycznymi.
+7. tworzy `ConfigurationLoadPlan` z tokenem, `world_id`, statusem, ostrzeżeniami i problemami krytycznymi.
 
 Preflight nie mutuje świata. GUI przedstawia plan użytkownikowi i dopiero potwierdzenie kolejkuje wykonanie.
 
 ### Wykonanie
 
-`ScenarioRestorer.execute()` ponownie odczytuje plik, porównuje hash, sprawdza `world_id` i ponawia preflight. Następnie:
+`ConfigurationRestorer.execute()` ponownie odczytuje plik, porównuje hash, sprawdza `world_id` i ponawia preflight. Następnie:
 
 - przy innej mapie ładuje świat i wykonuje walidację po zmianie;
-- przy tej samej mapie planuje selective clear w trybie `SCENARIO_REPLACE`, sprawdza cascade dependencies i usuwa zatwierdzony zakres;
+- przy tej samej mapie planuje selective clear w trybie `CONFIGURATION_REPLACE`, sprawdza cascade dependencies i usuwa zatwierdzony zakres;
 - stosuje pogodę i ustawienia symulacji;
 - odtwarza aktorów w kolejności zależności;
-- rejestruje aktorów jako `MANAGED` z origin `SCENARIO_LOADED`;
+- rejestruje aktorów jako `MANAGED` z origin `CONFIGURATION_LOADED`;
 - stosuje fizykę pojazdów i odtwarzalny stan sterowania;
 - synchronizuje końcowy świat oraz publikuje raport success/partial/failed.
 

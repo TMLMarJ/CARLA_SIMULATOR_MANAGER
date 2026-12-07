@@ -11,7 +11,7 @@ import carla
 
 import core.controller as carla_server_module
 from core.controller import CarlaController
-from models.scenarios import ActorCategory, ActorOwnership
+from models.world_configurations import ActorCategory, ActorOwnership
 from movement.destination import confirm_destination, destination_result
 from movement.vehicle import (
     AUTOPILOT,
@@ -26,7 +26,7 @@ from movement.vehicle import (
     VEHICLE_STATUS_STUCK,
     initial_vehicle_control_state,
 )
-from scenarios.capture import ScenarioCapture
+from world_configurations.capture import ConfigurationCapture
 
 
 class FakeWaypoint:
@@ -1693,10 +1693,10 @@ class VehicleDestinationNavigationTests(unittest.TestCase):
         self.assertEqual(VEHICLE_STATUS_NAVIGATING, state["navigation_status"])
         self.assertIn(self.vehicle.id, self.controller.vehicle_navigation_runtime)
 
-    def test_scenario_capture_does_not_persist_destination_navigation(self):
+    def test_configuration_capture_does_not_persist_destination_navigation(self):
         self.set_mode(AUTOPILOT_DESTINATION)
 
-        control = ScenarioCapture._control_data(
+        control = ConfigurationCapture._control_data(
             ActorCategory.VEHICLE,
             ActorOwnership.MANAGED,
             self.vehicle.id,
@@ -1709,7 +1709,7 @@ class VehicleDestinationNavigationTests(unittest.TestCase):
 
         state = self.controller.database.vehicle_control_states[self.vehicle.id]
         state["mode"] = AUTOPILOT_FREE_ROAM
-        control = ScenarioCapture._control_data(
+        control = ConfigurationCapture._control_data(
             ActorCategory.VEHICLE,
             ActorOwnership.MANAGED,
             self.vehicle.id,

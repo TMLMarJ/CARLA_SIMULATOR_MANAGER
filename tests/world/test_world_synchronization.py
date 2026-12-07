@@ -7,15 +7,15 @@ from unittest import mock
 
 from core.controller import CarlaController
 from core.state_store import DataStorage
-from models.scenarios import (
+from models.world_configurations import (
     ActorCategory,
     ActorOrigin,
     ActorOwnership,
     ConfigurationStatus,
 )
-from scenarios.classifier import ActorClassifier
-from scenarios.cleaner import WorldCleaner
-from scenarios.synchronization import WorldSynchronizer
+from world_configurations.classifier import ActorClassifier
+from world_configurations.cleaner import WorldCleaner
+from world_configurations.synchronization import WorldSynchronizer
 
 
 class FakeTransform:
@@ -357,6 +357,40 @@ class WorldSynchronizerTests(unittest.TestCase):
             publish=False,
         )
 
+    def test_initial_sync_does_not_restore_an_absent_actor_on_later_refresh(self):
+        actor = FakeActor(120, "vehicle.test", role_name="gui-car")
+        self.sync(FakeWorld(9, [actor]))
+        self.database.actors_db.actors_db[120].ownership = ActorOwnership.MANAGED
+        database = DataStorage(reconnect_state=self.database.export_reconnect_state(
+            infrastructure_world_id=9,
+            infrastructure_map_name="Town03",
+        ))
+        controller = CarlaController(database)
+        controller._perform_world_sync = lambda world, **kwargs: self.synchronizer.synchronize(
+            world, database, reason=kwargs["reason"],
+        )
+        empty_world = FakeWorld(9, [])
+        empty_world.get_map = lambda: SimpleNamespace(name="Town03")
+        controller._synchronize_initial_world(empty_world)
+
+        self.synchronizer.synchronize(FakeWorld(9, [actor]), database)
+
+        self.assertEqual(ActorOwnership.EXTERNAL, database.actors_db.actors_db[120].ownership)
+
+    def test_reconnect_to_different_endpoint_discards_hints_and_baseline(self):
+        database = DataStorage(reconnect_state={
+            "endpoint": ("old-host", 2000),
+            "managed_actor_hints": {(7, 1, "vehicle.test"): {}},
+            "infrastructure_world_id": 7,
+            "infrastructure_actor_ids": [99],
+        })
+
+        controller = CarlaController(database, host="new-host")
+
+        self.assertEqual({}, database.reconnect_actor_hints)
+        self.assertIsNone(controller.map_infrastructure_world_id)
+        self.assertEqual(set(), controller.map_infrastructure_actor_ids)
+
     def test_infrastructure_capture_keeps_role_named_static_actor_visible(self):
         controller = object.__new__(CarlaController)
         controller.world_synchronizer = WorldSynchronizer()
@@ -464,12 +498,12 @@ class OwnershipGuardTests(unittest.TestCase):
         controller = object.__new__(CarlaController)
         controller.database = database
         controller.command_queue = queue.Queue()
-        controller.scenario_operation_lock = threading.Lock()
-        controller.scenario_operation_pending = False
+        controller.configuration_operation_lock = threading.Lock()
+        controller.configuration_operation_pending = False
 
         self.assertFalse(controller.remove_actor(90))
         self.assertTrue(controller.command_queue.empty())
-        event, data = database.scenario_event_queue.get_nowait()
+        event, data = database.configuration_event_queue.get_nowait()
         self.assertEqual("world_sync_operation_blocked", event)
         self.assertEqual(90, data["actor_id"])
 

@@ -7,14 +7,14 @@ from types import SimpleNamespace
 from unittest import mock
 
 from core.state_store import DataStorage
-from models.scenarios import ActorOrigin, ActorOwnership
-from scenarios.cleaner import WorldCleaner
-from scenarios.loader import ScenarioLoader
-from scenarios.restorer import ScenarioRestorer
-from scenarios.serialization import ScenarioSerializer
-from scenarios.synchronization import WorldSynchronizer
-from scenarios.validation import ScenarioValidator
-from tests.scenarios.test_scenario_serialization import FakePhysics, UUID_2, valid_document
+from models.world_configurations import ActorOrigin, ActorOwnership
+from world_configurations.cleaner import WorldCleaner
+from world_configurations.loader import ConfigurationLoader
+from world_configurations.restorer import ConfigurationRestorer
+from world_configurations.serialization import ConfigurationSerializer
+from world_configurations.synchronization import WorldSynchronizer
+from world_configurations.validation import ConfigurationValidator
+from tests.world_configurations.test_configuration_serialization import FakePhysics, UUID_2, valid_document
 
 
 class Value:
@@ -220,13 +220,13 @@ def add_sensor(document):
     return sensor
 
 
-class ScenarioRestorationTests(unittest.TestCase):
+class ConfigurationRestorationTests(unittest.TestCase):
     def setUp(self):
-        self.serializer = ScenarioSerializer()
-        self.validator = ScenarioValidator()
-        self.loader = ScenarioLoader(self.serializer, self.validator)
+        self.serializer = ConfigurationSerializer()
+        self.validator = ConfigurationValidator()
+        self.loader = ConfigurationLoader(self.serializer, self.validator)
         self.cleaner = WorldCleaner()
-        self.restorer = ScenarioRestorer(
+        self.restorer = ConfigurationRestorer(
             self.loader,
             self.serializer,
             self.validator,
@@ -304,13 +304,13 @@ class ScenarioRestorationTests(unittest.TestCase):
         WorldSynchronizer().synchronize(
             world,
             self.database,
-            reason="after_load_scenario",
+            reason="after_load_configuration",
         )
 
         loaded_info = self.database.actors_db.actors_db[loaded.id]
         external_info = self.database.actors_db.actors_db[external.id]
         self.assertEqual(ActorOwnership.MANAGED, loaded_info.ownership)
-        self.assertEqual(ActorOrigin.SCENARIO_LOADED, loaded_info.origin)
+        self.assertEqual(ActorOrigin.CONFIGURATION_LOADED, loaded_info.origin)
         self.assertEqual(ActorOwnership.EXTERNAL, external_info.ownership)
 
     def test_map_change_revalidates_target_blueprints(self):

@@ -4,7 +4,7 @@ import threading
 import copy
 
 from core.registries import Actors, Sensors
-from models.scenarios import ActorOwnership
+from models.world_configurations import ActorOwnership
 from movement.destination import empty_destination
 from movement.vehicle import (
     initial_vehicle_control_state,
@@ -31,7 +31,7 @@ class DataStorage:
         self.vehicle_control_states = {}
         self.walker_ai_states = {}
         self.simulation_event_queue = queue.Queue()
-        self.scenario_event_queue = queue.Queue()
+        self.configuration_event_queue = queue.Queue()
         self.map_preview_event_queue = queue.Queue()
         self.blueprint_lib = None
         self.pedestrian_blueprint_ids = []
@@ -43,6 +43,7 @@ class DataStorage:
         self.reconnect_actor_hints = dict(
             reconnect_state.get("managed_actor_hints", {})
         )
+        self.reconnect_endpoint = reconnect_state.get("endpoint")
         self.reconnect_infrastructure_world_id = reconnect_state.get(
             "infrastructure_world_id"
         )

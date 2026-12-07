@@ -1,5 +1,4 @@
 import tkinter as tk
-from typing import List, Any
 
 import carla
 from tkinter import ttk

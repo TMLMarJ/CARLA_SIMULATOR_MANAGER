@@ -150,7 +150,7 @@ class CustomStaticObjectFrame(tk.Frame):
 
         button_control_frame = ttk.Frame(lower_frame, style="new.TFrame")
         button_control_frame.grid(row=1, column=0, sticky="ew", padx=20, pady=(0, 12))
-        for column in range(3):
+        for column in range(4):
             button_control_frame.grid_columnconfigure(column, weight=1)
 
         ttk.Button(button_frame, text="Spawn Static Object", command=self.spawn_actor, width=20).grid(
@@ -168,6 +168,13 @@ class CustomStaticObjectFrame(tk.Frame):
         ttk.Button(button_control_frame, text="Update Location", command=self.update_location, width=18).grid(
             row=0, column=2, sticky="ew", padx=(0, 10), pady=(0, 8)
         )
+
+        ttk.Button(
+            button_control_frame,
+            text="Take Ownership",
+            command=lambda: self.controller.take_selected_actor_ownership(self.actor_table.tree),
+            width=18,
+        ).grid(row=0, column=3, sticky="ew", pady=(0, 8))
 
     def _create_transform_controls(self, parent):
         position_frame = ttk.Frame(parent, style="new.TFrame")

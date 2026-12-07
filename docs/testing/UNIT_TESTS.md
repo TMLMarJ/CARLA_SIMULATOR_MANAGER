@@ -21,7 +21,7 @@ tests/
 ├── connection/   # connect, błędy połączenia, disconnect i reset stanu
 ├── core/         # infrastruktura niezależna od domeny
 ├── movement/     # sterowanie, cele, nawigacja i podgląd ruchu
-├── scenarios/    # zapis, walidacja, preflight, clear i odtwarzanie
+├── world_configurations/    # zapis, walidacja, preflight, clear i odtwarzanie
 ├── sensors/      # lifecycle sensorów, ownership guards i cleanup preview
 ├── simulation/   # WorldSettings, tick scheduler i dashboard
 └── world/        # synchronizacja świata i podgląd mapy
@@ -35,7 +35,7 @@ tests/
 | `connection/` | 1 | 5 |
 | `core/` | 5 | 25 |
 | `movement/` | 7 | 70 |
-| `scenarios/` | 8 | 113 |
+| `world_configurations/` | 8 | 113 |
 | `sensors/` | 1 | 7 |
 | `simulation/` | 4 | 35 |
 | `world/` | 2 | 21 |
@@ -129,13 +129,13 @@ Repozytorium nie zawiera obecnie automatycznych testów wymagających działają
 4. Dla operacji mutujących warto rejestrować kolejność wywołań i efekty uboczne, a nie odtwarzać całego CARLA API.
 5. `unittest.mock.patch` należy stosować w miejscu użycia symbolu, nie w jego module źródłowym.
 6. Nie należy dodawać importowanej klasy `unittest.TestCase` jako pomocniczego fixture'a. Loader potraktuje ją jako dodatkowy zestaw i uruchomi testy ponownie.
-7. Wspólne fake'i mogą tymczasowo pozostać w wyspecjalizowanym module testowym, ale nowe, szeroko współdzielone obiekty należy przenosić do modułu pomocniczego bez klas `TestCase`, np. `tests/scenarios/fakes.py`.
+7. Wspólne fake'i mogą tymczasowo pozostać w wyspecjalizowanym module testowym, ale nowe, szeroko współdzielone obiekty należy przenosić do modułu pomocniczego bez klas `TestCase`, np. `tests/world_configurations/fakes.py`.
 
 ## Fixture'y i mocki po audycie
 
 Nie ma `conftest.py`, ponieważ frameworkiem nie jest pytest. Fixture'y są tworzone przez `setUp()`, lokalne klasy `Fake*` i funkcje fabrykujące dane.
 
-Największe współdzielenie występuje w scenariuszach: testy importują fake'i z `test_scenario_serialization.py`, `test_scenario_restoration.py` i `test_world_cleaner.py`. Jest to działające rozwiązanie, ale tworzy zależności między plikami testowymi. W etapie 3B warto wydzielić je do `tests/scenarios/fakes.py` lub kilku mniejszych modułów według kontraktu.
+Największe współdzielenie występuje w scenariuszach: testy importują fake'i z `test_configuration_serialization.py`, `test_configuration_restoration.py` i `test_world_cleaner.py`. Jest to działające rozwiązanie, ale tworzy zależności między plikami testowymi. W etapie 3B warto wydzielić je do `tests/world_configurations/fakes.py` lub kilku mniejszych modułów według kontraktu.
 
 Dwa testy ruchu używają setupu z `WalkerControlTests`. Importują teraz moduł jako `walker_test_support`, dzięki czemu `unittest` nie rejestruje ponownie całej klasy testowej.
 
@@ -160,7 +160,7 @@ Testy jednostkowe z fake'ami nie zaliczają tych przypadków.
 
 ## Znane ograniczenia organizacji
 
-- `test_scenario_serialization.py` i `test_world_cleaner.py` są nadal duże i łączą testy jednostkowe z komponentowymi.
+- `test_configuration_serialization.py` i `test_world_cleaner.py` są nadal duże i łączą testy jednostkowe z komponentowymi.
 - Część testów wywołuje prywatne metody `CarlaController` i ręcznie buduje obiekty przez `__new__`, więc jest silnie zależna od implementacji.
 - Bufory zdarzeń sensorów mają podstawowy test zamknięcia i późnego callbacku; nadal brakuje pełnych testów wszystkich dekoderów, automatycznego reconnectu i shutdownu rzeczywistych procesów.
 - Brak pomiaru pokrycia kodu; liczby w tym dokumencie oznaczają przypadki testowe, nie procent pokrycia.
