@@ -170,6 +170,38 @@ class CooperativeTickSchedulerTests(unittest.TestCase):
         controller._service_simulation(world)
         self.assertEqual(1, world.tick_calls)
 
+    def test_server_switch_to_async_stops_running_and_stepping(self):
+        for stepping in (False, True):
+            with self.subTest(stepping=stepping):
+                manager = SimulationManager()
+                manager.connect(SYNC_SETTINGS)
+                manager.set_tick_controller(SimulationManager.GUI_CONTROLLER)
+                if stepping:
+                    manager.step(3)
+                else:
+                    manager.start_running()
+                controller = make_controller(manager)
+                world = FakeWorld()
+                controller._service_simulation(world)
+
+                world.settings.synchronous_mode = False
+                controller._service_simulation(world)
+                snapshot = controller._service_simulation(world)
+
+                self.assertEqual(1, world.tick_calls)
+                self.assertEqual(world.frame, snapshot.frame)
+                self.assertEqual(0, manager.remaining_steps)
+                self.assertFalse(manager.should_tick())
+                settings = controller.database.actual_simulation_settings
+                self.assertFalse(settings["synchronous_mode"])
+                self.assertEqual(
+                    ("simulation_settings_loaded", settings),
+                    controller.database.simulation_event_queue.get_nowait(),
+                )
+                event, control_state = controller.database.simulation_event_queue.get_nowait()
+                self.assertEqual("simulation_control_state", event)
+                self.assertEqual(SimulationManager.ASYNC_RUNNING, control_state["state"])
+
     def test_tick_error_stops_the_local_scheduler(self):
         manager = SimulationManager()
         manager.connect(SYNC_SETTINGS)

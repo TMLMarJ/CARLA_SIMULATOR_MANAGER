@@ -2,11 +2,12 @@ import unittest
 from unittest import mock
 
 from core.state_store import DataStorage
-from models.scenarios import ActorOrigin, ActorOwnership
-from scenarios.adoption import ActorAdopter, AdoptionStatus
-from scenarios.capture import ScenarioCapture
-from scenarios.synchronization import WorldSynchronizer
-from tests.scenarios.test_scenario_serialization import FakeActor, FakeWorld
+from models.world_configurations import ActorOrigin, ActorOwnership
+from world_configurations.adoption import ActorAdopter, AdoptionStatus
+from world_configurations.capture import ConfigurationCapture
+from world_configurations.cleaner import WorldCleaner
+from world_configurations.synchronization import WorldSynchronizer
+from tests.world_configurations.test_configuration_serialization import FakeActor, FakeWorld
 
 
 class ExternalActorAdoptionTests(unittest.TestCase):
@@ -128,6 +129,43 @@ class ExternalActorAdoptionTests(unittest.TestCase):
         self.assertEqual(ActorOwnership.MANAGED, info.ownership)
         self.assertEqual(ActorOrigin.ADOPTED_EXTERNAL, info.origin)
 
+    def test_explicit_static_adoption_enables_save_and_clear_for_selected_prop(self):
+        selected = FakeActor(21, "static.prop.box01", role_name="prop")
+        other = FakeActor(22, "static.prop.box01", role_name="prop")
+        native = FakeActor(23, "static.prop.mesh")
+        selected.destroy = mock.Mock(side_effect=lambda: setattr(selected, "is_alive", False))
+        other.destroy = mock.Mock()
+        native.destroy = mock.Mock()
+        world = self.prepare([selected, other, native])
+        self.database.blueprint_lib = mock.Mock()
+        self.database.blueprint_lib.find.return_value = mock.Mock(
+            id=selected.type_id,
+        )
+        self.database.blueprint_lib.find.return_value.has_attribute.return_value = True
+        self.synchronizer.synchronize(world, self.database, reason="manual")
+        self.assertTrue(all(
+            record.ownership == ActorOwnership.EXTERNAL
+            for record in self.database.actors_db.actors_db.values()
+        ))
+
+        self.assertEqual(AdoptionStatus.SUCCESS, self.adopt(world, selected.id).status)
+        self.assertEqual(AdoptionStatus.UNSAFE_TO_ADOPT, self.adopt(world, native.id).status)
+        self.assertEqual(ActorOwnership.MANAGED, self.database.actors_db.actors_db[21].ownership)
+        self.assertEqual(ActorOwnership.EXTERNAL, self.database.actors_db.actors_db[22].ownership)
+        self.assertEqual(
+            AdoptionStatus.UNSUPPORTED_CATEGORY,
+            self.adopt(world, other.id, internal_ids={other.id}).status,
+        )
+
+        document = ConfigurationCapture().capture(world, self.database, "Adopted static")
+        self.assertEqual([21], [actor.captured_runtime_id for actor in document.actors])
+        cleaner = WorldCleaner()
+        plan = cleaner.prepare_plan(world, self.database, "managed")
+        cleaner.execute_plan(world, plan)
+        selected.destroy.assert_called_once_with()
+        other.destroy.assert_not_called()
+        native.destroy.assert_not_called()
+
     def test_attached_sensor_is_not_adopted_automatically(self):
         vehicle = FakeActor(8, "vehicle.test")
         sensor = FakeActor(
@@ -150,7 +188,7 @@ class ExternalActorAdoptionTests(unittest.TestCase):
         world = self.prepare([vehicle])
         self.adopt(world, vehicle.id)
 
-        document = ScenarioCapture().capture(
+        document = ConfigurationCapture().capture(
             world,
             self.database,
             "Adopted vehicle",

@@ -582,13 +582,14 @@ class MovementControlSessionManager:
 
     def handle_disconnect(self):
         if self.session_id is None:
-            return
+            return True
         self.camera_stopped = True
         self.request_close("CARLA disconnected")
         self.preview.poll_events()
-        if self.preview.is_active():
-            self.preview.force_stop()
+        if self.preview.is_active() and not self.preview.force_stop():
+            return False
         self._finish_close()
+        return True
 
     def is_active(self):
         return self.session_id is not None or self.preview.is_active()

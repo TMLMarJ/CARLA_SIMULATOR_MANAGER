@@ -11,32 +11,32 @@ from unittest import mock
 from core.controller import CarlaController
 from core.state_store import DataStorage
 from gui.tabs.home import ConnectionFrame
-from gui.tabs.simulation import ScenarioSaveFrame
-from models.scenarios import (
+from gui.tabs.simulation import ConfigurationManagementFrame
+from models.world_configurations import (
     ActorCategory,
     ActorOrigin,
     ActorOwnership,
     ConfigurationStatus,
 )
-from scenarios.capture import ScenarioCapture
-from scenarios.converters import (
+from world_configurations.capture import ConfigurationCapture
+from world_configurations.converters import (
     vehicle_physics_to_dict,
     weather_to_dict,
 )
-from scenarios.paths import (
-    UnknownScenarioExtensionError,
-    normalize_scenario_path,
+from world_configurations.paths import (
+    UnknownConfigurationExtensionError,
+    normalize_configuration_path,
 )
-from scenarios.serialization import (
-    ScenarioSerializationError,
-    ScenarioSerializer,
+from world_configurations.serialization import (
+    ConfigurationSerializationError,
+    ConfigurationSerializer,
 )
-from scenarios.manager import ScenarioManager
-from scenarios.validation import (
-    ScenarioValidationError,
-    ScenarioValidator,
+from world_configurations.manager import ConfigurationManager
+from world_configurations.validation import (
+    ConfigurationValidationError,
+    ConfigurationValidator,
 )
-from scenarios.synchronization import WorldSynchronizer
+from world_configurations.synchronization import WorldSynchronizer
 
 
 UUID_1 = "11111111-1111-4111-8111-111111111111"
@@ -283,8 +283,8 @@ def valid_document():
 
 class SerializerTests(unittest.TestCase):
     def setUp(self):
-        self.serializer = ScenarioSerializer()
-        self.validator = ScenarioValidator()
+        self.serializer = ConfigurationSerializer()
+        self.validator = ConfigurationValidator()
 
     def test_json_and_yaml_are_equivalent_and_preserve_unicode(self):
         document = valid_document()
@@ -314,35 +314,35 @@ class SerializerTests(unittest.TestCase):
     def test_selected_format_replaces_known_mismatched_extension(self):
         self.assertEqual(
             Path("scenario.yaml"),
-            normalize_scenario_path("scenario.json", "yaml"),
+            normalize_configuration_path("scenario.json", "yaml"),
         )
         self.assertEqual(
             Path("scenario.json"),
-            normalize_scenario_path("scenario.yaml", "json"),
+            normalize_configuration_path("scenario.yaml", "json"),
         )
 
     def test_path_without_extension_and_yml_are_supported(self):
         self.assertEqual(
             Path("scenario.json"),
-            normalize_scenario_path("scenario", "json"),
+            normalize_configuration_path("scenario", "json"),
         )
         self.assertEqual(
             Path("scenario.yml"),
-            normalize_scenario_path("scenario.yml", "yaml"),
+            normalize_configuration_path("scenario.yml", "yaml"),
         )
 
     def test_path_with_multiple_dots_only_changes_final_extension(self):
         self.assertEqual(
             Path("run.2026.10.yaml"),
-            normalize_scenario_path("run.2026.10.json", "yaml"),
+            normalize_configuration_path("run.2026.10.json", "yaml"),
         )
 
     def test_unknown_extension_requires_explicit_confirmation(self):
-        with self.assertRaises(UnknownScenarioExtensionError):
-            normalize_scenario_path("scenario.backup", "json")
+        with self.assertRaises(UnknownConfigurationExtensionError):
+            normalize_configuration_path("scenario.backup", "json")
         self.assertEqual(
             Path("scenario.json"),
-            normalize_scenario_path(
+            normalize_configuration_path(
                 "scenario.backup",
                 "json",
                 allow_unknown=True,
@@ -371,7 +371,7 @@ class SerializerTests(unittest.TestCase):
             target = Path(directory) / "scenario.json"
             target.write_text("original", encoding="utf-8")
             with mock.patch.object(os, "replace", side_effect=OSError("denied")):
-                with self.assertRaises(ScenarioSerializationError):
+                with self.assertRaises(ConfigurationSerializationError):
                     self.serializer.write_atomic(valid_document(), target, "json")
             self.assertEqual("original", target.read_text(encoding="utf-8"))
 
@@ -385,7 +385,7 @@ class SerializerTests(unittest.TestCase):
 
         with mock.patch("builtins.__import__", side_effect=import_without_yaml):
             with self.assertRaisesRegex(
-                ScenarioSerializationError,
+                ConfigurationSerializationError,
                 "requires PyYAML",
             ):
                 self.serializer.serialize(valid_document(), "yaml")
@@ -403,10 +403,10 @@ class SerializerTests(unittest.TestCase):
 
 class ValidatorTests(unittest.TestCase):
     def setUp(self):
-        self.validator = ScenarioValidator()
+        self.validator = ConfigurationValidator()
 
     def assert_invalid(self, document, text):
-        with self.assertRaises(ScenarioValidationError) as raised:
+        with self.assertRaises(ConfigurationValidationError) as raised:
             self.validator.validate(document)
         self.assertIn(text, str(raised.exception))
 
@@ -468,7 +468,7 @@ class CaptureTests(unittest.TestCase):
     def setUp(self):
         self.database = DataStorage()
         self.synchronizer = WorldSynchronizer()
-        self.capture = ScenarioCapture()
+        self.capture = ConfigurationCapture()
 
     def capture_world(self, world, internal_ids=None):
         report = self.synchronizer.synchronize(
@@ -672,54 +672,54 @@ class CaptureTests(unittest.TestCase):
 class ControllerSaveCommandTests(unittest.TestCase):
     def test_save_command_uses_existing_controller_queue(self):
         controller = object.__new__(CarlaController)
-        controller.scenario_operation_lock = mock.MagicMock()
-        controller.scenario_operation_lock.__enter__.return_value = None
-        controller.scenario_operation_pending = False
+        controller.configuration_operation_lock = mock.MagicMock()
+        controller.configuration_operation_lock.__enter__.return_value = None
+        controller.configuration_operation_pending = False
         controller.shutdown_event = mock.MagicMock()
         controller.shutdown_event.is_set.return_value = False
         controller.running = True
         controller.command_queue = mock.MagicMock()
         controller.database = SimpleNamespace(
-            scenario_event_queue=mock.MagicMock()
+            configuration_event_queue=mock.MagicMock()
         )
 
-        self.assertTrue(controller.save_scenario("Test", "test.json", "json"))
+        self.assertTrue(controller.save_configuration("Test", "test.json", "json"))
         controller.command_queue.put.assert_called_once_with((
-            "save_scenario",
+            "save_configuration",
             {"name": "Test", "path": "test.json", "format": "json"},
         ))
 
     def test_second_scenario_operation_is_rejected(self):
         controller = object.__new__(CarlaController)
-        controller.scenario_operation_lock = mock.MagicMock()
-        controller.scenario_operation_lock.__enter__.return_value = None
-        controller.scenario_operation_pending = True
+        controller.configuration_operation_lock = mock.MagicMock()
+        controller.configuration_operation_lock.__enter__.return_value = None
+        controller.configuration_operation_pending = True
         controller.shutdown_event = mock.MagicMock()
         controller.running = True
         controller.command_queue = mock.MagicMock()
         controller.database = SimpleNamespace(
-            scenario_event_queue=mock.MagicMock()
+            configuration_event_queue=mock.MagicMock()
         )
 
-        self.assertFalse(controller.save_scenario("Test", "test.json", "json"))
+        self.assertFalse(controller.save_configuration("Test", "test.json", "json"))
         controller.command_queue.put.assert_not_called()
-        controller.database.scenario_event_queue.put.assert_called_once()
+        controller.database.configuration_event_queue.put.assert_called_once()
 
     def test_save_command_normalizes_mismatched_extension_before_queueing(self):
         controller = object.__new__(CarlaController)
-        controller.scenario_operation_lock = mock.MagicMock()
-        controller.scenario_operation_lock.__enter__.return_value = None
-        controller.scenario_operation_pending = False
+        controller.configuration_operation_lock = mock.MagicMock()
+        controller.configuration_operation_lock.__enter__.return_value = None
+        controller.configuration_operation_pending = False
         controller.shutdown_event = mock.MagicMock()
         controller.shutdown_event.is_set.return_value = False
         controller.running = True
         controller.command_queue = mock.MagicMock()
         controller.database = SimpleNamespace(
-            scenario_event_queue=mock.MagicMock()
+            configuration_event_queue=mock.MagicMock()
         )
 
         self.assertTrue(
-            controller.save_scenario("Test", "test.json", "yaml")
+            controller.save_configuration("Test", "test.json", "yaml")
         )
         payload = controller.command_queue.put.call_args.args[0][1]
         self.assertEqual("test.yaml", payload["path"])
@@ -744,9 +744,9 @@ class FakeWidget:
         self.options.update(options)
 
 
-class ScenarioGuiStateTests(unittest.TestCase):
+class ConfigurationGuiStateTests(unittest.TestCase):
     def make_frame(self, path, file_format):
-        frame = object.__new__(ScenarioSaveFrame)
+        frame = object.__new__(ConfigurationManagementFrame)
         frame.path_var = FakeVariable(path)
         frame.format_var = FakeVariable(file_format)
         return frame
@@ -811,13 +811,13 @@ class ScenarioGuiStateTests(unittest.TestCase):
         self.assertIn("connection lost", frame.sync_status_var.get())
 
 
-class ScenarioManagerTests(unittest.TestCase):
+class ConfigurationManagerTests(unittest.TestCase):
     def test_end_to_end_save_captures_valid_current_world(self):
         vehicle = FakeActor(100, "vehicle.test", FakeTransform(x=15.0))
         world = FakeWorld([vehicle])
         database = DataStorage()
         synchronizer = WorldSynchronizer()
-        manager = ScenarioManager()
+        manager = ConfigurationManager()
         database.add_actor(vehicle, "Vehicle GUI")
 
         def synchronize(current_world, reason, publish):
@@ -841,7 +841,7 @@ class ScenarioManagerTests(unittest.TestCase):
                 synchronize=synchronize,
                 server_version="0.9.15",
             )
-            document = ScenarioSerializer.read(path)
+            document = ConfigurationSerializer.read(path)
 
         self.assertTrue(result["success"])
         self.assertEqual(1, result["saved"])
@@ -851,7 +851,7 @@ class ScenarioManagerTests(unittest.TestCase):
             document["world"]["map"],
         )
         self.assertEqual(15.0, document["actors"][0]["transform"]["location"]["x"])
-        ScenarioValidator().validate(document)
+        ConfigurationValidator().validate(document)
 
     def test_loaded_actor_remains_managed_through_lagging_sync_and_resave(self):
         loaded = FakeActor(200, "vehicle.test", FakeTransform(x=20.0))
@@ -869,21 +869,21 @@ class ScenarioManagerTests(unittest.TestCase):
             "Loaded vehicle",
             world_id=world.id,
             ownership=ActorOwnership.MANAGED,
-            origin=ActorOrigin.SCENARIO_LOADED,
+            origin=ActorOrigin.CONFIGURATION_LOADED,
         )
         synchronizer = WorldSynchronizer()
 
         after_load = synchronizer.synchronize(
             world,
             database,
-            reason="after_load_scenario",
+            reason="after_load_configuration",
         )
 
         loaded_info = database.actors_db.actors_db[loaded.id]
         external_info = database.actors_db.actors_db[external.id]
         self.assertEqual(0, after_load.removed)
         self.assertEqual(ActorOwnership.MANAGED, loaded_info.ownership)
-        self.assertEqual(ActorOrigin.SCENARIO_LOADED, loaded_info.origin)
+        self.assertEqual(ActorOrigin.CONFIGURATION_LOADED, loaded_info.origin)
         self.assertEqual(world.id, loaded_info.world_id)
         self.assertEqual(ActorOwnership.EXTERNAL, external_info.ownership)
         self.assertEqual(4, database.world_generation)
@@ -898,7 +898,7 @@ class ScenarioManagerTests(unittest.TestCase):
             ).to_dict()
 
         with tempfile.TemporaryDirectory() as directory:
-            result = ScenarioManager().save(
+            result = ConfigurationManager().save(
                 world,
                 database,
                 set(),

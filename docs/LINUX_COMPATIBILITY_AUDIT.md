@@ -62,10 +62,10 @@ pakietów podczas audytu.
 
 - `../core/carla_pythonapi.py` korzysta z `Path`, `expanduser()` i ścieżek
   składanych operatorem `/`; obsługuje `CARLA_PYTHONAPI_PATH` i `CARLA_ROOT`.
-- `../scenarios/paths.py` normalizuje rozszerzenia JSON/YAML i buduje ścieżki przez
+- `../world_configurations/paths.py` normalizuje rozszerzenia JSON/YAML i buduje ścieżki przez
   `Path`. Sanitizer jest celowo zgodny także z ograniczeniami Windows, więc na
   Linuxie jest jedynie bardziej restrykcyjny niż to konieczne.
-- `../scenarios/serialization.py` czyta UTF-8 i zapisuje atomowo przez plik
+- `../world_configurations/serialization.py` czyta UTF-8 i zapisuje atomowo przez plik
   tymczasowy w katalogu docelowym, `fsync` i `os.replace`.
 - zasoby map są lokalizowane względem `__file__`, a nie bieżącego katalogu.
 - nie znaleziono ścieżek z literami dysków ani ręcznego łączenia separatorami w
@@ -161,7 +161,7 @@ uruchamianie serwera na obu systemach:
 | Requires Linux verification | procesy preview | `spawn` jest przenośny, lecz cleanup i okna potomne wymagają testu. | średnie | Test start/close/reconnect i kontrola procesów. | Bez planowanej zmiany. |
 | Potential compatibility risk | `../gui/styles.py` | Brak Segoe UI może zmienić geometrię kontrolek. | niskie | Sprawdzić fallback i skalowanie; ewentualnie font systemowy. | Test wizualny Linux. |
 | Resolved in code | `../core/carla_pythonapi.py` | Resolver i komunikaty uwzględniają obie wspierane wersje bez sztywnych ścieżek. | niskie | Zweryfikować z dwoma oficjalnymi pakietami. | Unit + smoke Linux. |
-| Likely portable | `../scenarios/paths.py`, `serialization.py` | Pathlib, UTF-8 i zapis atomowy nie mają założeń Windows. | niskie | Bez zmian; zweryfikować uprawnienia i YAML. | Unit + smoke Linux. |
+| Likely portable | `../world_configurations/paths.py`, `serialization.py` | Pathlib, UTF-8 i zapis atomowy nie mają założeń Windows. | niskie | Bez zmian; zweryfikować uprawnienia i YAML. | Unit + smoke Linux. |
 | Likely portable | kod systemowy | Brak Win32 API, Registry, PowerShell/cmd i produkcyjnego `subprocess`. | niskie | Bez zmian. | Statycznie potwierdzone. |
 
 ## Priorytety ewentualnych poprawek

@@ -24,7 +24,7 @@ Nowy kod powinien trafiać do pakietu odpowiadającego jego odpowiedzialności:
 | `gui/` | aplikacja Tkinter, zakładki, okna i współdzielone widgety |
 | `movement/` | sterowanie pojazdami i pieszymi oraz sesje Movement Control |
 | `simulation/` | tryby symulacji, tick scheduler i dashboard |
-| `scenarios/` | zapis, odczyt, walidacja, synchronizacja i ownership |
+| `world_configurations/` | zapis, odczyt, walidacja, synchronizacja i ownership |
 | `preview/` | procesy podglądów, bufory sensorów i generator map |
 
 Nie należy przywracać starych modułów zgodności, takich jak `carla_manager.py`, `carla_server/`, `gui_contents/` czy `scenario_management/`. Importy powinny korzystać wyłącznie z aktualnych pakietów.

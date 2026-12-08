@@ -1,8 +1,11 @@
 import threading
+from dataclasses import dataclass, replace
 
 import carla
 import numpy as np
 from PIL import Image
+
+from preview.lidar_sweep import LidarSweepAccumulator, lidar_pose
 
 IMAGE_SENSOR_TYPES = (
     "sensor.camera.rgb",
@@ -28,11 +31,30 @@ EVENT_SENSOR_TYPES = (
     "sensor.other.v2x_custom"
 )
 
-SPATIAL_SENSOR_TYPES = (
+LIDAR_SENSOR_TYPES = (
     "sensor.lidar.ray_cast",
     "sensor.lidar.ray_cast_semantic",
-    "sensor.other.radar"
 )
+SPATIAL_SENSOR_TYPES = LIDAR_SENSOR_TYPES + ("sensor.other.radar",)
+
+LIDAR_DIAGNOSTIC_ATTRIBUTES = (
+    "range", "channels", "points_per_second", "rotation_frequency",
+    "sensor_tick", "dropoff_general_rate", "dropoff_intensity_limit",
+    "dropoff_zero_intensity", "horizontal_fov", "upper_fov", "lower_fov",
+)
+
+
+@dataclass(frozen=True)
+class LidarMeasurementDiagnostics:
+    raw_bytes: int
+    raw_points: int
+    api_points: int | None
+    frame: int | None
+    timestamp: float | None
+    horizontal_angle: float | None
+    frame_step: int | None
+    time_step: float | None
+
 
 SEMANTIC_LIDAR_COLORS = np.array([
     (255, 255, 255),
@@ -301,72 +323,138 @@ class SensorEventsPreviewBuffer:
             self.revision += 1
 
 class SpatialSensorPreviewBuffer:
-    max_points = 10000
+    radar_max_points = 10000
 
     def __init__(self, blueprint_id):
         self.blueprint_id = blueprint_id
+        self.is_lidar = blueprint_id in LIDAR_SENSOR_TYPES
         self.points = np.empty((0, 3), dtype=np.float32)
-        self.colors = np.empty(0, dtype=np.float32)
+        self.point_values = np.empty(0, dtype=np.float32)
         self.total_points = 0
         self.error = None
         self.started = False
         self.closed = False
         self.revision = 0
+        self.last_frame = None
+        self.lidar_diagnostics = None
+        self.lidar_attributes = {}
+        self.lidar_sweep = LidarSweepAccumulator() if self.is_lidar else None
+        self.sweep_snapshot = None
+        self.ingest_lock = threading.Lock()
         self.lock = threading.Lock()
 
+    def set_lidar_attributes(self, attributes):
+        with self.ingest_lock, self.lock:
+            if not self.closed:
+                self.lidar_attributes = {
+                    key: attributes.get(key) for key in LIDAR_DIAGNOSTIC_ATTRIBUTES
+                }
+                self.lidar_sweep.configure(self.lidar_attributes)
+                self.sweep_snapshot = None
+
     def on_sensor_data(self, data):
+        frame = getattr(data, "frame", None) if self.is_lidar else None
         with self.lock:
-            if self.closed:
+            if self.closed or self._is_old_frame(frame):
                 return
 
         try:
+            if self.is_lidar:
+                # CARLA exposes a borrowed view into the measurement's memory.
+                # Retained NumPy arrays must outlive the sensor callback.
+                raw_data = bytes(data.raw_data)
+                timestamp = getattr(data, "timestamp", None)
+                angle = getattr(data, "horizontal_angle", None)
+                try:
+                    api_points = len(data)
+                except TypeError:
+                    api_points = None
             if self.blueprint_id == "sensor.lidar.ray_cast":
-                points, colors, total_points = self._decode_lidar(data)
+                points, values, total_points = self._decode_lidar(raw_data)
+                record_bytes = 16
             elif self.blueprint_id == "sensor.lidar.ray_cast_semantic":
-                points, colors, total_points = self._decode_semantic_lidar(data)
+                points, values, total_points = self._decode_semantic_lidar(raw_data)
+                record_bytes = 24
             else:
-                points, colors, total_points = self._decode_radar(data)
+                points, values, total_points = self._decode_radar(data)
 
-            with self.lock:
-                if self.closed:
-                    return
-                self.points = points
-                self.colors = colors
-                self.total_points = total_points
-                self.revision += 1
+            if self.is_lidar:
+                # Snapshots share these arrays with Tk. Later callbacks
+                # replace the pair instead of modifying a published frame.
+                points.setflags(write=False)
+                values.setflags(write=False)
+
+            diagnostics = None
+            if self.is_lidar:
+                diagnostics = LidarMeasurementDiagnostics(
+                    len(raw_data), len(raw_data) // record_bytes, api_points,
+                    frame, timestamp, angle, None, None,
+                )
+            self._publish_measurement(points, values, total_points, diagnostics, data)
         except Exception as error:
-            self.set_error(str(error))
+            with self.lock:
+                if not self.closed and not self._is_old_frame(frame):
+                    self.error = str(error)
 
-    def _decode_lidar(self, measurement):
-        data = np.frombuffer(measurement.raw_data, dtype=np.float32)
-        data = np.reshape(data, (-1, 4))
-        sampled_data = self._sample_data(data)
-        return (
-            sampled_data[:, :3].copy(),
-            sampled_data[:, 3].copy(),
-            len(data)
+    def _publish_measurement(self, points, values, total_points, diagnostics, data):
+        frame = diagnostics.frame if diagnostics is not None else None
+        with self.ingest_lock:
+            with self.lock:
+                if self.closed or self._is_old_frame(frame):
+                    return
+                previous = self.lidar_diagnostics
+            if diagnostics is not None:
+                diagnostics = self._accumulate_lidar(points, values, diagnostics, previous, data)
+            with self.lock:
+                self.points = points
+                self.point_values = values
+                self.total_points = total_points
+                self.last_frame = frame
+                self.lidar_diagnostics = diagnostics
+                self.sweep_snapshot = self.lidar_sweep.latest if self.is_lidar else None
+                self.revision += 1
+
+    def _accumulate_lidar(self, points, values, current, previous, data):
+        if previous is None:
+            return current
+        frame_step = None
+        time_step = None
+        if current.frame is not None and previous.frame is not None:
+            frame_step = current.frame - previous.frame
+        if current.timestamp is not None and previous.timestamp is not None:
+            time_step = current.timestamp - previous.timestamp
+        self.lidar_sweep.add(
+            points, values, lidar_pose(data), frame_step, time_step,
+            invalid_records=len(points) != current.raw_points,
         )
+        return replace(current, frame_step=frame_step, time_step=time_step)
 
-    def _decode_semantic_lidar(self, measurement):
-        data = np.frombuffer(measurement.raw_data, dtype=np.dtype([
-            ("x", np.float32),
-            ("y", np.float32),
-            ("z", np.float32),
-            ("cos_inc_angle", np.float32),
-            ("object_idx", np.uint32),
-            ("object_tag", np.uint32)
+    def _is_old_frame(self, frame):
+        return frame is not None and self.last_frame is not None and frame <= self.last_frame
+
+    @staticmethod
+    def _decode_lidar(raw_data):
+        data = np.frombuffer(raw_data, dtype="<f4").reshape(-1, 4)
+        finite = np.isfinite(data).all(axis=1)
+        points = data if finite.all() else data[finite]
+        return points[:, :3], points[:, 3], len(data)
+
+    @staticmethod
+    def _decode_semantic_lidar(raw_data):
+        data = np.frombuffer(raw_data, dtype=np.dtype([
+            ("x", "<f4"),
+            ("y", "<f4"),
+            ("z", "<f4"),
+            ("cos_inc_angle", "<f4"),
+            ("object_idx", "<u4"),
+            ("object_tag", "<u4")
         ]))
-        sampled_data = self._sample_data(data)
-        points = np.column_stack((
-            sampled_data["x"],
-            sampled_data["y"],
-            sampled_data["z"]
-        )).astype(np.float32, copy=False)
-        tags = sampled_data["object_tag"]
-        colors = np.full((len(tags), 3), 0.5, dtype=np.float32)
-        known_tags = tags < len(SEMANTIC_LIDAR_COLORS)
-        colors[known_tags] = SEMANTIC_LIDAR_COLORS[tags[known_tags]]
-        return points, colors, len(data)
+        points = np.column_stack((data["x"], data["y"], data["z"]))
+        tags = data["object_tag"]
+        finite = np.isfinite(points).all(axis=1)
+        if not finite.all():
+            points, tags = points[finite], tags[finite]
+        return points, tags, len(data)
 
     def _decode_radar(self, measurement):
         data = np.frombuffer(measurement.raw_data, dtype=np.float32)
@@ -386,10 +474,10 @@ class SpatialSensorPreviewBuffer:
         return points, velocity.copy(), len(data)
 
     def _sample_data(self, data):
-        if len(data) <= self.max_points:
+        if len(data) <= self.radar_max_points:
             return data
-        step = int(np.ceil(len(data) / self.max_points))
-        return data[::step][:self.max_points]
+        step = int(np.ceil(len(data) / self.radar_max_points))
+        return data[::step][:self.radar_max_points]
 
     def set_started(self):
         with self.lock:
@@ -401,22 +489,31 @@ class SpatialSensorPreviewBuffer:
             if not self.closed:
                 self.error = error
 
-    def get_snapshot(self):
+    def get_snapshot(self, include_diagnostics=False, *, include_sweep=False):
         with self.lock:
-            return (
+            snapshot = (
                 self.revision,
-                self.points.copy(),
-                self.colors.copy(),
+                self.points if self.is_lidar else self.points.copy(),
+                self.point_values if self.is_lidar else self.point_values.copy(),
                 self.total_points,
                 self.started,
                 self.error
             )
+            if include_diagnostics:
+                snapshot += (self.lidar_diagnostics, self.lidar_attributes.copy())
+            if include_sweep:
+                snapshot += (self.sweep_snapshot,)
+            return snapshot
 
     def close(self):
-        with self.lock:
+        with self.ingest_lock, self.lock:
             self.closed = True
             self.points = np.empty((0, 3), dtype=np.float32)
-            self.colors = np.empty(0, dtype=np.float32)
+            self.point_values = np.empty(0, dtype=np.float32)
             self.total_points = 0
+            self.lidar_diagnostics = None
+            self.sweep_snapshot = None
+            if self.lidar_sweep is not None:
+                self.lidar_sweep.clear()
             self.revision += 1
 

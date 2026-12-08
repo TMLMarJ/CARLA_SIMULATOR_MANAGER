@@ -27,22 +27,22 @@ def load_plan(**overrides):
     return plan
 
 
-class ScenarioLoadGuiTests(unittest.TestCase):
+class ConfigurationLoadGuiTests(unittest.TestCase):
     def make_manager(self):
         manager = object.__new__(Manager)
         manager.connected = True
         manager.disconnecting = False
         manager.closing = False
-        manager.scenario_loading = True
-        manager.scenario_load_plan = None
+        manager.configuration_loading = True
+        manager.configuration_load_plan = None
         manager.carla = mock.MagicMock()
-        manager.carla.execute_load_scenario.return_value = True
+        manager.carla.execute_load_configuration.return_value = True
         manager.movement_control = mock.MagicMock()
         manager.spectator_preview = mock.MagicMock()
-        manager.database = SimpleNamespace(scenario_event_queue=queue.Queue())
-        scenario_frame = mock.MagicMock()
+        manager.database = SimpleNamespace(configuration_event_queue=queue.Queue())
+        configuration_frame = mock.MagicMock()
         simulation_frame = mock.MagicMock()
-        simulation_frame.scenario_frame = scenario_frame
+        simulation_frame.configuration_frame = configuration_frame
         manager.main_view = SimpleNamespace(
             simulation_control_frame=simulation_frame,
             main_view=SimpleNamespace(
@@ -50,27 +50,27 @@ class ScenarioLoadGuiTests(unittest.TestCase):
                 dashboard_frame=mock.MagicMock(),
             ),
         )
-        manager._refresh_after_scenario_load = mock.MagicMock()
-        return manager, scenario_frame, simulation_frame
+        manager._refresh_after_configuration_load = mock.MagicMock()
+        return manager, configuration_frame, simulation_frame
 
     @mock.patch(
         "gui.application.filedialog.askopenfilename",
-        return_value="C:/scenarios/town.yaml",
+        return_value="C:/world_configurations/town.yaml",
     )
     def test_file_selection_starts_preflight(self, choose_file):
         manager, frame, simulation_frame = self.make_manager()
-        manager.scenario_loading = False
+        manager.configuration_loading = False
         manager._simulation_control_available = mock.MagicMock(
             return_value=True
         )
-        manager.carla.prepare_load_scenario.return_value = True
+        manager.carla.prepare_load_configuration.return_value = True
 
-        manager.load_scenario()
+        manager.load_configuration()
 
-        manager.carla.prepare_load_scenario.assert_called_once_with(
-            "C:/scenarios/town.yaml"
+        manager.carla.prepare_load_configuration.assert_called_once_with(
+            "C:/world_configurations/town.yaml"
         )
-        self.assertTrue(manager.scenario_loading)
+        self.assertTrue(manager.configuration_loading)
         simulation_frame.set_external_busy.assert_called_once_with(True)
         frame.set_load_pending.assert_called_once_with()
         self.assertIn("*.yml", choose_file.call_args.kwargs["filetypes"][0][1])
@@ -82,7 +82,7 @@ class ScenarioLoadGuiTests(unittest.TestCase):
 
         manager._handle_load_preflight(plan)
 
-        manager.carla.execute_load_scenario.assert_called_once_with(
+        manager.carla.execute_load_configuration.assert_called_once_with(
             "load-token",
             confirmed=True,
         )
@@ -96,8 +96,8 @@ class ScenarioLoadGuiTests(unittest.TestCase):
 
         manager._handle_load_preflight(load_plan())
 
-        manager.carla.execute_load_scenario.assert_not_called()
-        self.assertFalse(manager.scenario_loading)
+        manager.carla.execute_load_configuration.assert_not_called()
+        self.assertFalse(manager.configuration_loading)
         simulation_frame.set_external_busy.assert_called_once_with(False)
         frame.show_load_cancelled.assert_called_once_with()
 
@@ -112,23 +112,53 @@ class ScenarioLoadGuiTests(unittest.TestCase):
         ))
 
         confirm.assert_not_called()
-        manager.carla.execute_load_scenario.assert_not_called()
+        manager.carla.execute_load_configuration.assert_not_called()
         frame.show_load_error.assert_called_once()
         show_error.assert_called_once()
 
     @mock.patch("gui.application.messagebox.showerror")
     def test_preflight_error_unlocks_gui(self, _show_error):
         manager, frame, simulation_frame = self.make_manager()
-        manager.database.scenario_event_queue.put((
-            "scenario_load_preflight_error",
+        manager.database.configuration_event_queue.put((
+            "configuration_load_preflight_error",
             {"message": "Invalid JSON."},
         ))
 
-        manager._check_scenario_events()
+        manager._check_configuration_events()
 
-        self.assertFalse(manager.scenario_loading)
+        self.assertFalse(manager.configuration_loading)
         simulation_frame.set_external_busy.assert_called_once_with(False)
         frame.show_load_error.assert_called_once_with("Invalid JSON.")
+
+    @mock.patch("gui.application.messagebox.showinfo")
+    def test_completed_load_refreshes_weather_and_shows_report(self, show_info):
+        manager, frame, _simulation_frame = self.make_manager()
+        del manager._refresh_after_configuration_load
+        manager._refresh_actor_tables = mock.Mock()
+        manager._refresh_dashboard = mock.Mock()
+        manager.database.actual_weather_data = {"cloudiness": 42.5}
+        world_frame = SimpleNamespace(
+            reset_weather=mock.Mock(),
+            selected_map=mock.Mock(),
+            update_image=mock.Mock(),
+        )
+        manager.main_view.world_weather_frame = world_frame
+        manager.main_view.vehicle_frame = mock.Mock()
+        manager.main_view.actor_frame = mock.Mock()
+        manager.main_view.static_object_frame = mock.Mock()
+        report = {"status": "success", "target_map": "/Game/Carla/Maps/Town04"}
+        manager.database.configuration_event_queue.put((
+            "configuration_load_completed",
+            report,
+        ))
+
+        manager._check_configuration_events()
+
+        world_frame.reset_weather.assert_called_once_with()
+        world_frame.selected_map.set.assert_called_once_with("Town04")
+        manager._refresh_dashboard.assert_called_once_with()
+        frame.show_load_report.assert_called_once_with(report)
+        show_info.assert_called_once()
 
     @mock.patch("gui.application.messagebox.showwarning")
     def test_partial_success_uses_warning_and_unlocks(self, show_warning):
@@ -149,17 +179,17 @@ class ScenarioLoadGuiTests(unittest.TestCase):
             }],
             "clear_report": {"status": "success"},
         }
-        manager.database.scenario_event_queue.put((
-            "scenario_load_completed",
+        manager.database.configuration_event_queue.put((
+            "configuration_load_completed",
             report,
         ))
 
-        manager._check_scenario_events()
+        manager._check_configuration_events()
 
-        self.assertFalse(manager.scenario_loading)
+        self.assertFalse(manager.configuration_loading)
         simulation_frame.set_external_busy.assert_called_once_with(False)
         frame.show_load_report.assert_called_once_with(report)
-        manager._refresh_after_scenario_load.assert_called_once_with(report)
+        manager._refresh_after_configuration_load.assert_called_once_with(report)
         show_warning.assert_called_once()
         self.assertIn(
             "previous world may already have been replaced",

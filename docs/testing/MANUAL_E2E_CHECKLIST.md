@@ -126,14 +126,14 @@ lifecycle.
 - [ ] E2E-071 — Zmiana mapy, usunięcie pieszego i Disconnect podczas Walker AI
   lub Destination; kontroler i cel starego świata są usunięte.
 
-## Scenario Save/Load/Clear
+## Configuration Save/Load/Clear
 
 - [ ] E2E-080 — Save JSON i YAML z pogodą, managed actors, sensorami i stanem;
   external actors nie trafiają do zakresu bez przejęcia.
 - [ ] E2E-081 — Preflight i Load na tej samej mapie; potwierdzić blueprinty,
   transformacje, parent sensorów, ownership i brak podwójnych aktorów.
 - [ ] E2E-082 — Load wymagający zmiany mapy; lifecycle Movement/TM kończy się
-  przed przejściem świata, a scenariusz jest odtworzony w nowym epizodzie.
+  przed przejściem świata, a konfiguracja jest odtworzona w nowym epizodzie.
 - [ ] E2E-083 — Clear Managed Only nie usuwa external ani infrastruktury mapy.
 - [ ] E2E-084 — Clear Entire World: zweryfikować ostrzeżenie, zakres i ochronę
   infrastruktury zgodnie z planem clear.

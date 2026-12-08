@@ -5,15 +5,16 @@
 Configuration Management zapisuje i odtwarza konfigurację środowiska symulacji
 zarządzaną przez GUI. Nie jest to pełny scenariusz testowy, snapshot pamięci
 Unreal Engine, nagranie symulacji ani gwarancja deterministycznego replay.
-Określenia `Scenario*` pozostają w nazwach technicznych i schemacie pliku dla
-kompatybilności wstecznej.
+Historyczne wartości `schema`, `scenario_id`, `parent_scenario_id` oraz
+`scenario_loaded` pozostają w pliku wyłącznie dla kompatybilności wstecznej.
+Nazwy pakietu i aktywnych klas używają już terminologii Configuration.
 
 Główne moduły:
 
 | Moduł | Odpowiedzialność |
 |---|---|
-| `scenarios/manager.py` | fasada Save, preflight i execute Load |
-| `capture.py` | odczyt świata i budowa `ScenarioDocument` |
+| `world_configurations/manager.py` | fasada Save, preflight i execute Load |
+| `capture.py` | odczyt świata i budowa `ConfigurationDocument` |
 | `serialization.py` | JSON/YAML, digest i zapis atomowy |
 | `validation.py` | walidacja schematu i danych |
 | `loader.py` | niedestrukcyjny preflight i kolejność zależności |
@@ -21,11 +22,11 @@ Główne moduły:
 | `cleaner.py` | plany Clear/Replace, walidacja tożsamości i destroy |
 | `synchronization.py` | inventory CARLA ↔ `DataStorage` |
 | `classifier.py`, `adoption.py` | kategoria, ownership i jawna adopcja |
-| `scenarios/runtime.py` | serializacja poleceń i lifecycle w workerze |
+| `world_configurations/runtime.py` | serializacja poleceń i lifecycle w workerze |
 
 ## Format pliku
 
-`ScenarioSerializer` obsługuje JSON oraz YAML (`.yaml`/`.yml`). JSON jest
+`ConfigurationSerializer` obsługuje JSON oraz YAML (`.yaml`/`.yml`). JSON jest
 zapisywany UTF-8 z wcięciem i bez `NaN`; YAML używa `yaml.safe_dump`/`safe_load`.
 Zapis jest atomowy: plik tymczasowy w katalogu docelowym, `fsync`, a następnie
 `os.replace`. Katalog docelowy musi istnieć.
@@ -79,14 +80,14 @@ capture_report: { ... }
 
 ## Save Configuration
 
-`ScenarioManager.save()`:
+`ConfigurationManager.save()`:
 
 1. normalizuje ścieżkę i format;
 2. wykonuje `_perform_world_sync(reason="before_save")`;
 3. pobiera `client.get_server_version()`; brak wersji przerywa Save zamiast
    zapisania fałszywej wartości;
-4. `ScenarioCapture.capture()` odczytuje aktorów, mapę, pogodę i settings;
-5. `ScenarioValidator.validate()` sprawdza dokument;
+4. `ConfigurationCapture.capture()` odczytuje aktorów, mapę, pogodę i settings;
+5. `ConfigurationValidator.validate()` sprawdza dokument;
 6. serializer zapisuje plik atomowo;
 7. GUI otrzymuje raport zapisanych, pominiętych, częściowych i błędnych pozycji.
 
@@ -123,7 +124,7 @@ Capture jawnie zawiera to ostrzeżenie.
 
 ## Walidacja
 
-`ScenarioValidator` sprawdza m.in.:
+`ConfigurationValidator` sprawdza m.in.:
 
 - schema/version, metadata i wymagane typy;
 - niepustą mapę, weather i wszystkie pola simulation;
@@ -137,9 +138,9 @@ dać warning. Parser YAML używa safe loadera.
 
 ## Preflight Load Configuration
 
-`ScenarioLoader.prepare()` jest obserwacyjny i nie mutuje CARLA. Odczytuje plik
+`ConfigurationLoader.prepare()` jest obserwacyjny i nie mutuje CARLA. Odczytuje plik
 wraz z SHA-256, waliduje dokument, filtruje zakres i tworzy
-`ScenarioLoadPlan` z tokenem, `world_id`, digestem, target/current map oraz
+`ConfigurationLoadPlan` z tokenem, `world_id`, digestem, target/current map oraz
 raportem każdego aktora.
 
 Preflight:
@@ -198,7 +199,7 @@ flowchart TD
     S --> G[GUI report]
 ```
 
-`ScenarioRestorer` tworzy aktorów w topologicznej kolejności. Rejestruje je jako
+`ConfigurationRestorer` tworzy aktorów w topologicznej kolejności. Rejestruje je jako
 `Managed`/`scenario_loaded` z ID aktywnego świata. Dla sensora przekazuje parent,
 relative transform i attachment. Vehicle physics jest stosowana pole po polu w
 zakresie aktywnego API. Wynik zawiera mapowanie scenario ID na nowe runtime IDs.
@@ -246,5 +247,5 @@ Load odtwarza konfigurację, a nie identyczny stan dynamiczny. Nie gwarantuje:
 - rollbacku po rozpoczęciu Replace;
 - dostępności tych samych blueprintów i pól między wersjami.
 
-Do porównywania scenariuszy należy używać logical/scenario IDs i konfiguracji,
+Do porównywania konfiguracji należy używać logical/scenario IDs,
 nie Actor ID ani bitowej równości przebiegu.

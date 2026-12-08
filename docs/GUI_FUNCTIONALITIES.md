@@ -197,7 +197,7 @@ Udostępnia Save Configuration JSON/YAML, Load Configuration z preflight/confirm
 oraz Clear Managed i Clear Entire World. Zapis dotyczy konfiguracji środowiska,
 nie pełnego scenariusza testowego z gwarantowanym przebiegiem. Operacje są
 blokowane wzajemnie. Szczegóły i zakres ownership:
-[SCENARIO_MANAGEMENT.md](SCENARIO_MANAGEMENT.md).
+[CONFIGURATION_MANAGEMENT.md](CONFIGURATION_MANAGEMENT.md).
 
 ## Movement Control
 

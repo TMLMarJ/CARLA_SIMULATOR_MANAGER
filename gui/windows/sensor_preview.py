@@ -1,14 +1,19 @@
+import math
 import tkinter as tk
 from tkinter import messagebox, ttk
 
 import numpy as np
+from matplotlib import colormaps
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
+from matplotlib.ticker import MaxNLocator
 from PIL import Image, ImageTk
 
+from preview.lidar_sweep import lidar_attribute
 from preview.sensor_buffers import (
     EVENT_SENSOR_TYPES,
     IMAGE_SENSOR_TYPES,
+    LIDAR_SENSOR_TYPES,
     SEMANTIC_LIDAR_COLORS,
     SPATIAL_SENSOR_TYPES,
     VALUE_SENSOR_TYPES,
@@ -381,6 +386,10 @@ class SensorEventsPreviewTop(tk.Toplevel):
 
 class SpatialSensorPreviewTop(tk.Toplevel):
     refresh_interval_ms = 200
+    fast_lidar_point_limit = 25000
+    lidar_intensity_bands = 24
+    full_sweep_view = "Full Sweep"
+    latest_frame_view = "Latest Frame"
 
     def __init__(self, parent, controller, sensor_id, sensor_name,
                  blueprint_id, on_close):
@@ -388,11 +397,15 @@ class SpatialSensorPreviewTop(tk.Toplevel):
         self.controller = controller
         self.sensor_id = sensor_id
         self.blueprint_id = blueprint_id
+        self.is_lidar = blueprint_id in LIDAR_SENSOR_TYPES
         self.on_close = on_close
         self.preview_buffer = SpatialSensorPreviewBuffer(blueprint_id)
         self.refresh_job = None
-        self.last_revision = -1
+        self.last_revision = 0 if self.is_lidar else -1
         self.closed = False
+        self.lidar_axes_initialized = False
+        self.rendered_sweep = None
+        self.rendered_points = 0
 
         self.title(f"Sensor Preview - {sensor_name}")
         self.geometry("980x720")
@@ -406,7 +419,39 @@ class SpatialSensorPreviewTop(tk.Toplevel):
         ttk.Label(info_frame, text=f"ID: {sensor_id}").pack(side="left", padx=(0, 20))
         ttk.Label(info_frame, text=f"Type: {blueprint_id}").pack(side="left")
         self.point_count_var = tk.StringVar(value="Starting preview...")
-        ttk.Label(info_frame, textvariable=self.point_count_var).pack(side="right")
+        status_frame = info_frame
+        if self.is_lidar:
+            status_frame = ttk.Frame(self, style="new.TFrame")
+            status_frame.pack(fill="x", padx=14, pady=(0, 8))
+            ttk.Label(status_frame, text="View:").pack(side="left", padx=(0, 5))
+            self.lidar_view = tk.StringVar(self, value=self.full_sweep_view)
+            view_choice = ttk.Combobox(
+                status_frame, width=13, state="readonly",
+                textvariable=self.lidar_view,
+                values=(self.full_sweep_view, self.latest_frame_view),
+            )
+            view_choice.pack(side="left", padx=(0, 12))
+            view_choice.bind("<<ComboboxSelected>>", self._invalidate_plot)
+            self.fast_preview = tk.BooleanVar(self, value=False)
+            ttk.Checkbutton(
+                status_frame,
+                text=f"Fast preview ({self.fast_lidar_point_limit:,} points max)",
+                variable=self.fast_preview,
+                command=self._invalidate_plot,
+            ).pack(side="left")
+            self.show_diagnostics = tk.BooleanVar(self, value=False)
+            ttk.Checkbutton(
+                status_frame,
+                text="Diagnostics",
+                variable=self.show_diagnostics,
+                command=self._toggle_diagnostics,
+            ).pack(side="left", padx=(12, 0))
+            self.lidar_count_label = ttk.Label(self, textvariable=self.point_count_var, justify="left")
+            self.lidar_count_label.pack(fill="x", padx=14, pady=(0, 8))
+            self.diagnostics_label = ttk.Label(self, justify="left")
+            self.bind("<Configure>", self._size_diagnostics, add="+")
+        else:
+            ttk.Label(status_frame, textvariable=self.point_count_var).pack(side="right")
 
         plot_frame = ttk.Frame(self, style="new.TFrame")
         plot_frame.pack(fill="both", expand=True, padx=14, pady=(0, 14))
@@ -419,16 +464,11 @@ class SpatialSensorPreviewTop(tk.Toplevel):
         self.axes.set_zlabel("Z - up [m]")
         self.axes.view_init(elev=22, azim=-60)
         self.axes.grid(True)
-        self._set_initial_limits()
-
-        if blueprint_id == "sensor.lidar.ray_cast_semantic":
-            self.scatter = self.axes.scatter(
-                [], [], [],
-                color=np.empty((0, 3)),
-                s=1,
-                depthshade=False
-            )
-        elif blueprint_id == "sensor.other.radar":
+        if self.is_lidar:
+            self._style_lidar_axes()
+            self._create_lidar_markers()
+        else:
+            self._set_radar_limits()
             self.scatter = self.axes.scatter(
                 [], [], [],
                 c=np.empty(0),
@@ -436,16 +476,6 @@ class SpatialSensorPreviewTop(tk.Toplevel):
                 vmin=-20.0,
                 vmax=20.0,
                 s=12,
-                depthshade=False
-            )
-        else:
-            self.scatter = self.axes.scatter(
-                [], [], [],
-                c=np.empty(0),
-                cmap="viridis",
-                vmin=0.0,
-                vmax=1.0,
-                s=1,
                 depthshade=False
             )
 
@@ -463,7 +493,7 @@ class SpatialSensorPreviewTop(tk.Toplevel):
         )
         self._schedule_refresh()
 
-    def _set_initial_limits(self):
+    def _set_radar_limits(self):
         sensor_range = 100.0
         with self.controller.database.lock:
             sensor_info = self.controller.database.sensors_db.sensors_db.get(self.sensor_id)
@@ -473,15 +503,56 @@ class SpatialSensorPreviewTop(tk.Toplevel):
                 except (TypeError, ValueError):
                     pass
 
-        if self.blueprint_id == "sensor.other.radar":
-            self.axes.set_xlim(0.0, sensor_range)
-            self.axes.set_ylim(-sensor_range / 2.0, sensor_range / 2.0)
-            self.axes.set_zlim(-sensor_range / 2.0, sensor_range / 2.0)
+        self.axes.set_xlim(0.0, sensor_range)
+        self.axes.set_ylim(-sensor_range / 2.0, sensor_range / 2.0)
+        self.axes.set_zlim(-sensor_range / 2.0, sensor_range / 2.0)
+
+    def _style_lidar_axes(self):
+        background = "#141B24"
+        foreground = "#E8EFF8"
+        self.figure.set_facecolor(background)
+        self.axes.set_facecolor(background)
+        self.axes.set_proj_type("ortho")
+        self.axes.view_init(elev=28, azim=-60)
+        for axis in (self.axes.xaxis, self.axes.yaxis, self.axes.zaxis):
+            axis.set_pane_color((0.13, 0.18, 0.24, 1))
+            axis.label.set_color(foreground)
+            axis.line.set_color(foreground)
+            axis.set_tick_params(colors=foreground, labelsize=8, pad=2)
+            axis.set_major_locator(MaxNLocator(4))
+
+    def _create_lidar_markers(self):
+        if self.blueprint_id == "sensor.lidar.ray_cast_semantic":
+            palette = np.vstack((SEMANTIC_LIDAR_COLORS, [0.5, 0.5, 0.5]))
         else:
-            self.axes.set_xlim(-sensor_range, sensor_range)
-            self.axes.set_ylim(-sensor_range, sensor_range)
-            vertical_range = min(sensor_range, 50.0)
-            self.axes.set_zlim(-vertical_range, vertical_range)
+            palette = colormaps["viridis"](np.linspace(0, 1, self.lidar_intensity_bands))
+        # A Line3D with markers only lets Agg draw each color in one batch.
+        self.lidar_markers = [
+            self.axes.plot(
+                [], [], [], linestyle="None", marker=".", markersize=3,
+                markeredgewidth=0, color=color,
+            )[0]
+            for color in palette
+        ]
+
+    def _set_lidar_limits(self, attributes):
+        if self.lidar_axes_initialized:
+            return
+        sensor_range = lidar_attribute(attributes, "range", 100.0)
+        if sensor_range <= 0:
+            sensor_range = 100.0
+        lower_fov = lidar_attribute(attributes, "lower_fov", -30.0)
+        upper_fov = lidar_attribute(attributes, "upper_fov", 10.0)
+        lower_fov, upper_fov = sorted(np.clip([lower_fov, upper_fov], -90, 90))
+        margin = max(0.5, sensor_range * 0.05)
+        horizontal = sensor_range + margin
+        bottom = min(0.0, sensor_range * math.sin(math.radians(lower_fov))) - margin
+        top = max(0.0, sensor_range * math.sin(math.radians(upper_fov))) + margin
+        self.axes.set_xlim(-horizontal, horizontal)
+        self.axes.set_ylim(-horizontal, horizontal)
+        self.axes.set_zlim(bottom, top)
+        self.axes.set_box_aspect((2 * horizontal, 2 * horizontal, top - bottom), zoom=1.1)
+        self.lidar_axes_initialized = True
 
     def update_display_name(self, sensor_name):
         self.title(f"Sensor Preview - {sensor_name}")
@@ -491,10 +562,68 @@ class SpatialSensorPreviewTop(tk.Toplevel):
         if not self.closed and self.winfo_exists():
             self.refresh_job = self.after(self.refresh_interval_ms, self._refresh_plot)
 
+    def _invalidate_plot(self, _event=None):
+        self.last_revision = -1
+        self.rendered_sweep = None
+
+    def _toggle_diagnostics(self):
+        if self.show_diagnostics.get():
+            self.diagnostics_label.configure(text="Waiting for a LiDAR measurement...")
+            self.diagnostics_label.pack(after=self.lidar_count_label, anchor="w", padx=14, pady=(0, 8))
+            self._invalidate_plot()
+        else:
+            self.diagnostics_label.pack_forget()
+
+    def _size_diagnostics(self, event):
+        if event.widget is self:
+            wraplength = max(200, event.width - 28)
+            self.diagnostics_label.configure(wraplength=wraplength)
+            self.lidar_count_label.configure(wraplength=wraplength)
+
+    def _show_lidar_diagnostics(self, measurement, attributes, decoded, rendered):
+        if measurement is None:
+            return
+
+        def display(value, suffix=""):
+            if value is None:
+                return "—"
+            if isinstance(value, float):
+                return f"{value:.4f}{suffix}"
+            return f"{value}{suffix}"
+
+        with self.controller.database.lock:
+            world = dict(self.controller.database.simulation_snapshot)
+        angle = measurement.horizontal_angle
+        degrees = math.degrees(angle) if angle is not None else None
+        attribute_values = [
+            f"{name}: {display(value)}" for name, value in attributes.items()
+        ]
+        lines = [
+            f"Raw Points: {measurement.raw_points:,} ({measurement.raw_bytes:,} bytes)   "
+            f"API len: {display(measurement.api_points)}   "
+            f"Decoded Points: {decoded:,}   Rendered Points: {rendered:,}",
+            f"Sensor Frame: {display(measurement.frame)}   "
+            f"Sensor Timestamp: {display(measurement.timestamp, ' s')}   "
+            f"Horizontal Angle: {display(degrees, '°')}   "
+            f"Since previous packet: {display(measurement.frame_step, ' frames')} / "
+            f"{display(measurement.time_step, ' s')}",
+            f"Latest world frame: {display(world.get('frame'))}   "
+            f"World delta: {display(world.get('delta_seconds'), ' s')}   "
+            f"Fixed delta: {display(world.get('fixed_delta_seconds'), ' s')}",
+        ]
+        lines.extend("   ".join(attribute_values[start:start + 4])
+                     for start in range(0, len(attribute_values), 4))
+        self.diagnostics_label.configure(text="\n".join(lines))
+
     def _refresh_plot(self):
         self.refresh_job = None
-        revision, points, colors, total_points, started, error = (
-            self.preview_buffer.get_snapshot()
+        if self.closed:
+            return
+        revision, points, values, total_points, started, error, *lidar = (
+            self.preview_buffer.get_snapshot(
+                include_diagnostics=self.is_lidar,
+                include_sweep=self.is_lidar,
+            )
         )
 
         if error is not None:
@@ -504,28 +633,76 @@ class SpatialSensorPreviewTop(tk.Toplevel):
 
         if revision != self.last_revision:
             self.last_revision = revision
-            self.scatter._offsets3d = (
-                points[:, 0],
-                points[:, 1],
-                points[:, 2]
+            if self.is_lidar:
+                self._render_lidar(points, values, total_points, *lidar)
+            else:
+                self._update_points(points, values, total_points)
+                self.canvas.draw_idle()
+        elif self.is_lidar and revision == 0:
+            self.point_count_var.set(
+                "Waiting for a LiDAR measurement..." if started else "Starting preview..."
             )
-            if self.blueprint_id == "sensor.lidar.ray_cast_semantic":
-                self.scatter.set_color(colors)
-            else:
-                self.scatter.set_array(colors)
-            self.canvas.draw_idle()
-
-            displayed_points = len(points)
-            if displayed_points < total_points:
-                self.point_count_var.set(
-                    f"Points: {displayed_points} of {total_points}"
-                )
-            else:
-                self.point_count_var.set(f"Points: {displayed_points}")
         elif not started:
             self.point_count_var.set("Starting preview...")
 
         self._schedule_refresh()
+
+    def _render_lidar(self, points, values, total_points, measurement, attributes, sweep):
+        if measurement is None:
+            return
+        self._set_lidar_limits(attributes)
+        full_sweep = self.lidar_view.get() == self.full_sweep_view
+        displayed_sweep = sweep if full_sweep else None
+        if displayed_sweep is None or displayed_sweep is not self.rendered_sweep:
+            cloud = displayed_sweep.points if displayed_sweep is not None else points
+            colors = displayed_sweep.values if displayed_sweep is not None else values
+            self.rendered_points = self._update_points(cloud, colors, total_points)
+            self.rendered_sweep = displayed_sweep
+            self.canvas.draw_idle()
+
+        accumulated_points = len(sweep.points) if sweep is not None else 0
+        status = "Latest frame"
+        if full_sweep and sweep is None:
+            status = "Collecting first sweep"
+            if lidar_attribute(attributes, "rotation_frequency", 0.0) <= 0:
+                status = "Sweep timing unavailable"
+        elif full_sweep:
+            completion = (
+                f"Incomplete sweep ({sweep.incomplete_reason})"
+                if sweep.incomplete_reason else "Complete sweep"
+            )
+            status = f"{completion}, {sweep.duration:.3f} s, {sweep.packet_count} packets"
+        self.point_count_var.set(
+            f"Raw Points: {total_points:,}   |   Accumulated Points: {accumulated_points:,}   |   "
+            f"Rendered Points: {self.rendered_points:,}   |   {status}"
+        )
+        if self.show_diagnostics.get():
+            self._show_lidar_diagnostics(measurement, attributes, len(points), self.rendered_points)
+
+    def _update_points(self, points, values, total_points):
+        if self.is_lidar:
+            limit = self.fast_lidar_point_limit
+            if self.fast_preview.get() and len(points) > limit:
+                indices = np.linspace(0, len(points) - 1, num=limit, dtype=np.intp)
+                points, values = points[indices], values[indices]
+            if self.blueprint_id == "sensor.lidar.ray_cast_semantic":
+                groups = np.minimum(values, len(SEMANTIC_LIDAR_COLORS))
+            else:
+                intensity = np.where(np.isfinite(values), values, 0)
+                groups = np.rint(
+                    np.clip(intensity, 0, 1) * (self.lidar_intensity_bands - 1)
+                ).astype(np.intp)
+            rendered = 0
+            for index, markers in enumerate(self.lidar_markers):
+                group_points = points[groups == index]
+                markers.set_data_3d(*group_points.T)
+                rendered += len(group_points)
+            return rendered
+        else:
+            self.scatter._offsets3d = (points[:, 0], points[:, 1], points[:, 2])
+            self.scatter.set_array(values)
+            count = f"{len(points)} of {total_points}" if len(points) < total_points else len(points)
+            self.point_count_var.set(f"Points: {count}")
 
     def close(self):
         if self.closed:
@@ -537,8 +714,15 @@ class SpatialSensorPreviewTop(tk.Toplevel):
         self.preview_buffer.close()
         if self.controller.carla is not None:
             self.controller.carla.stop_sensor_preview(self.sensor_id)
-        self.canvas.get_tk_widget().destroy()
+        canvas_widget = self.canvas.get_tk_widget()
+        if self.is_lidar and self.canvas._idle_draw_id is not None:
+            canvas_widget.after_cancel(self.canvas._idle_draw_id)
+            self.canvas._idle_draw_id = None
+        canvas_widget.destroy()
         self.figure.clear()
+        if self.is_lidar:
+            self.lidar_markers.clear()
+            self.rendered_sweep = None
         self.on_close()
         self.destroy()
 

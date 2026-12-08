@@ -3,35 +3,35 @@ import unittest
 from unittest import mock
 
 from core.state_store import DataStorage
-from models.scenarios import ActorOwnership
-from scenarios.capture import ScenarioCapture
-from scenarios.cleaner import ClearMode, WorldCleaner
-from scenarios.loader import ScenarioLoader
-from scenarios.restorer import ScenarioRestorer
-from scenarios.serialization import ScenarioSerializer
-from scenarios.validation import ScenarioValidator
-from tests.scenarios.test_scenario_restoration import (
+from models.world_configurations import ActorOwnership
+from world_configurations.capture import ConfigurationCapture
+from world_configurations.cleaner import ClearMode, WorldCleaner
+from world_configurations.loader import ConfigurationLoader
+from world_configurations.restorer import ConfigurationRestorer
+from world_configurations.serialization import ConfigurationSerializer
+from world_configurations.validation import ConfigurationValidator
+from tests.world_configurations.test_configuration_restoration import (
     Actor,
     FakeCarla,
     Library,
     World,
     library,
 )
-from tests.scenarios.test_scenario_serialization import (
+from tests.world_configurations.test_configuration_serialization import (
     FakeActor as CaptureActor,
     FakeWorld as CaptureWorld,
     valid_document,
 )
-from tests.scenarios.test_world_cleaner import (
+from tests.world_configurations.test_world_cleaner import (
     FakeActor as ClearActor,
     FakeWorld as ClearWorld,
 )
 
 
-class ScenarioScopeCaptureTests(unittest.TestCase):
+class ConfigurationScopeCaptureTests(unittest.TestCase):
     def setUp(self):
         self.database = DataStorage()
-        self.capture = ScenarioCapture()
+        self.capture = ConfigurationCapture()
 
     def capture_world(self, actors):
         return self.capture.capture(
@@ -96,7 +96,7 @@ class ScenarioScopeCaptureTests(unittest.TestCase):
         self.assertEqual(1, document.capture_report.skipped_infrastructure)
 
 
-class ScenarioReplaceClearTests(unittest.TestCase):
+class ConfigurationReplaceClearTests(unittest.TestCase):
     def setUp(self):
         self.database = DataStorage()
         self.cleaner = WorldCleaner()
@@ -124,7 +124,7 @@ class ScenarioReplaceClearTests(unittest.TestCase):
         plan = self.cleaner.prepare_plan(
             world,
             self.database,
-            ClearMode.SCENARIO_REPLACE,
+            ClearMode.CONFIGURATION_REPLACE,
         )
         report = self.cleaner.execute_plan(world, plan)
 
@@ -142,7 +142,7 @@ class ScenarioReplaceClearTests(unittest.TestCase):
         plan = self.cleaner.prepare_plan(
             world,
             self.database,
-            ClearMode.SCENARIO_REPLACE,
+            ClearMode.CONFIGURATION_REPLACE,
         )
         report = self.cleaner.execute_plan(world, plan)
 
@@ -159,7 +159,7 @@ class ScenarioReplaceClearTests(unittest.TestCase):
         plan = self.cleaner.prepare_plan(
             world,
             self.database,
-            ClearMode.SCENARIO_REPLACE,
+            ClearMode.CONFIGURATION_REPLACE,
         )
 
         self.assertEqual({15, 16, 17}, {
@@ -167,13 +167,13 @@ class ScenarioReplaceClearTests(unittest.TestCase):
         })
 
 
-class ScenarioScopeRestorationTests(unittest.TestCase):
+class ConfigurationScopeRestorationTests(unittest.TestCase):
     def setUp(self):
-        self.serializer = ScenarioSerializer()
-        self.validator = ScenarioValidator()
-        self.loader = ScenarioLoader(self.serializer, self.validator)
+        self.serializer = ConfigurationSerializer()
+        self.validator = ConfigurationValidator()
+        self.loader = ConfigurationLoader(self.serializer, self.validator)
         self.cleaner = WorldCleaner()
-        self.restorer = ScenarioRestorer(
+        self.restorer = ConfigurationRestorer(
             self.loader,
             self.serializer,
             self.validator,

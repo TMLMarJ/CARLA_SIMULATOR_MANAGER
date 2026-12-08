@@ -19,8 +19,11 @@ pobiera ani nie uruchamia serwera automatycznie.
 - Save/Load/Preflight/Replace/Clear w Configuration Management (JSON/YAML).
 
 Configuration Management zapisuje obsługiwany stan środowiska, a nie pełny,
-deterministyczny scenariusz testowy. Techniczne nazwy `ScenarioManager` i
-`scenarios/` pozostają w kodzie dla kompatybilności.
+deterministyczny scenariusz testowy. Implementacja znajduje się w pakiecie
+`world_configurations/`; zapisane pliki użytkownika trafiają do ścieżki wybranej
+w GUI, a nie do tego katalogu kodu. Historyczne identyfikatory schematu
+`carla-simulator-manager/scenario`, `scenario_id` i `parent_scenario_id`
+pozostają bez zmian, dlatego istniejące pliki JSON/YAML nie wymagają migracji.
 
 ## Platformy i wersje
 
@@ -188,7 +191,7 @@ ponownie użyta.
 - [Architektura](docs/ARCHITECTURE.md)
 - [Komunikacja z CARLA](docs/CARLA_COMMUNICATION.md)
 - [Funkcjonalności GUI](docs/GUI_FUNCTIONALITIES.md)
-- [Configuration Management](docs/SCENARIO_MANAGEMENT.md)
+- [Configuration Management](docs/CONFIGURATION_MANAGEMENT.md)
 - [Movement Control](docs/MOVEMENT_CONTROL.md)
 - [Testowanie](docs/TESTING.md)
 - [Audyt kompatybilności Linux](docs/LINUX_COMPATIBILITY_AUDIT.md)

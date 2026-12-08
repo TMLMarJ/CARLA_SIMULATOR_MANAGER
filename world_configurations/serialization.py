@@ -5,19 +5,19 @@ import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 
-from models.scenarios import ScenarioDocument
-from scenarios.paths import (
-    ScenarioPathError,
-    normalize_scenario_format,
-    normalize_scenario_path,
+from models.world_configurations import ConfigurationDocument
+from world_configurations.paths import (
+    ConfigurationPathError,
+    normalize_configuration_format,
+    normalize_configuration_path,
 )
 
 
-class ScenarioSerializationError(RuntimeError):
+class ConfigurationSerializationError(RuntimeError):
     pass
 
 
-class ScenarioSerializer:
+class ConfigurationSerializer:
     JSON = "json"
     YAML = "yaml"
     FORMATS = {JSON, YAML, "yml"}
@@ -25,7 +25,7 @@ class ScenarioSerializer:
     def serialize(self, document, file_format):
         data = (
             document.to_dict()
-            if isinstance(document, ScenarioDocument)
+            if isinstance(document, ConfigurationDocument)
             else document
         )
         normalized = self._normalize_format(file_format)
@@ -44,11 +44,11 @@ class ScenarioSerializer:
                 sort_keys=False,
                 default_flow_style=False,
             )
-        except ScenarioSerializationError:
+        except ConfigurationSerializationError:
             raise
         except (TypeError, ValueError) as error:
-            raise ScenarioSerializationError(
-                f"Scenario contains non-serializable data: {error}"
+            raise ConfigurationSerializationError(
+                f"Configuration contains non-serializable data: {error}"
             ) from error
 
     def deserialize(self, content, file_format):
@@ -57,11 +57,11 @@ class ScenarioSerializer:
             if normalized == self.JSON:
                 return json.loads(content)
             return self._load_yaml().safe_load(content)
-        except ScenarioSerializationError:
+        except ConfigurationSerializationError:
             raise
         except Exception as error:
-            raise ScenarioSerializationError(
-                f"Could not parse scenario data: {error}"
+            raise ConfigurationSerializationError(
+                f"Could not parse configuration data: {error}"
             ) from error
 
     def write_atomic(self, document, path, file_format=None):
@@ -70,12 +70,12 @@ class ScenarioSerializer:
             file_format or original_target.suffix.lstrip(".")
         )
         try:
-            target = normalize_scenario_path(
+            target = normalize_configuration_path(
                 original_target,
                 normalized,
             )
-        except ScenarioPathError as error:
-            raise ScenarioSerializationError(str(error)) from error
+        except ConfigurationPathError as error:
+            raise ConfigurationSerializationError(str(error)) from error
         content = self.serialize(document, normalized)
         parent = target.parent
         temporary_path = None
@@ -100,8 +100,8 @@ class ScenarioSerializer:
             os.replace(temporary_path, target)
             temporary_path = None
         except Exception as error:
-            raise ScenarioSerializationError(
-                f"Could not write scenario file '{target}': {error}"
+            raise ConfigurationSerializationError(
+                f"Could not write configuration file '{target}': {error}"
             ) from error
         finally:
             if temporary_path is not None:
@@ -127,32 +127,32 @@ class ScenarioSerializer:
             raw_content = target.read_bytes()
             content = raw_content.decode("utf-8")
         except (OSError, UnicodeError) as error:
-            raise ScenarioSerializationError(
-                f"Could not read scenario file '{target}': {error}"
+            raise ConfigurationSerializationError(
+                f"Could not read configuration file '{target}': {error}"
             ) from error
         document = cls().deserialize(
             content,
             file_format or target.suffix.lstrip("."),
         )
         if not isinstance(document, Mapping):
-            raise ScenarioSerializationError(
-                "Scenario document root must be an object."
+            raise ConfigurationSerializationError(
+                "Configuration document root must be an object."
             )
         return document, hashlib.sha256(raw_content).hexdigest()
 
     @classmethod
     def _normalize_format(cls, file_format):
         try:
-            return normalize_scenario_format(file_format)
-        except ScenarioPathError as error:
-            raise ScenarioSerializationError(str(error)) from error
+            return normalize_configuration_format(file_format)
+        except ConfigurationPathError as error:
+            raise ConfigurationSerializationError(str(error)) from error
 
     @staticmethod
     def _load_yaml():
         try:
             import yaml
         except ImportError as error:
-            raise ScenarioSerializationError(
+            raise ConfigurationSerializationError(
                 "YAML support requires PyYAML. Install project dependencies "
                 "and try again."
             ) from error

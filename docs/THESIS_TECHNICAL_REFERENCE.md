@@ -73,7 +73,7 @@ lifecycle, ale nie eliminuje semantyki klient–serwer ani ograniczeń CARLA.
 normalizacji nazw, introspekcji API i walidacji zasobów.
 
 **Do weryfikacji:** kompletna zgodność E2E obu par, LAN, GPU, Pygame, TM i
-cross-version scenario.
+cross-version configuration round trip.
 
 Poza zakresem: uruchamianie serwera CARLA, edycja map/Unreal, trening modeli,
 automatyczne testy live, gwarancja deterministyczności i koordynator rozproszony
@@ -109,7 +109,7 @@ flowchart TB
     end
     subgraph DOMAIN[Domain runtimes]
         MR[MovementRuntime]
-        SR[ScenarioRuntime]
+        SR[ConfigurationRuntime]
         SimR[SimulationRuntime]
     end
     subgraph SERVICES[CARLA services]
@@ -269,7 +269,7 @@ materiał, który warto przygotować.
 ## C8. Configuration Management
 
 1. **Cel:** trwały opis Managed configuration i późniejsze odtworzenie.
-2. **Komponenty:** cały pakiet `scenarios`, `ScenarioRuntime`, scenario frame.
+2. **Komponenty:** cały pakiet `world_configurations`, `ConfigurationRuntime`, panel Configuration Management.
 3. **Przebieg:** sync/capture/validate/atomic write; read/digest/preflight/confirm/
    Replace/spawn/sync/report.
 4. **CARLA API:** map/weather/settings, actors, blueprints, physics, destroy/spawn.
@@ -306,7 +306,7 @@ autorytatywną bazą obiektów.
 
 ## Wykrywanie zmiany świata
 
-`ScenarioRuntime._refresh_world_from_server()` porównuje świeże `world.id` z
+`ConfigurationRuntime._refresh_world_from_server()` porównuje świeże `world.id` z
 `DataStorage.world_id`. Nazwa mapy nie wystarcza, ponieważ reload tej samej mapy
 tworzy nowy episode. Dla nowego ID wykonuje stabilizowany snapshot, teardown,
 invalidate, install i full sync.
@@ -315,7 +315,7 @@ invalidate, install i full sync.
 sequenceDiagram
     participant U as Użytkownik
     participant G as Manager
-    participant R as ScenarioRuntime
+    participant R as ConfigurationRuntime
     participant C as carla.Client
     participant W as WorldService
     participant D as DataStorage
@@ -354,7 +354,7 @@ Brak mechanizmów:
 - globalny lock map changes;
 - elekcja tick mastera;
 - blokada dwóch klientów sterujących tym samym actorem;
-- transakcja rozproszona dla Scenario Replace.
+- transakcja rozproszona dla Configuration Replace.
 
 Te braki są ważnym materiałem do ograniczeń i dalszego rozwoju.
 
@@ -375,23 +375,23 @@ Są to niezależne osie. „Asynchronous CARLA” nie oznacza, że kod RPC używ
 
 ## Model danych i serializacja
 
-Podstawa: `models.scenarios` (`ScenarioMetadata`, `ScenarioWorld`,
-`ScenarioActor`, `ActorCompleteness`, `CaptureReport`, `ScenarioDocument`).
+Podstawa: `models.world_configurations` (`ConfigurationMetadata`, `ConfigurationWorld`,
+`ConfigurationActor`, `ActorCompleteness`, `CaptureReport`, `ConfigurationDocument`).
 Serializer używa schema v1 i atomowego replace. Validator zabrania nie-finite
 numbers, duplikatów i błędnego grafu parentów.
 
 ## Deserializacja i preflight
 
-`ScenarioSerializer.read_snapshot()` zwraca dokument i SHA-256.
-`ScenarioLoader.prepare()` sprawdza mapę, wersję, blueprinty, attributes,
+`ConfigurationSerializer.read_snapshot()` zwraca dokument i SHA-256.
+`ConfigurationLoader.prepare()` sprawdza mapę, wersję, blueprinty, attributes,
 physics, attachment i completeness oraz buduje topological order. Plan wiąże się
 z plikiem i episode.
 
 ## Restore i ownership
 
-`ScenarioRestorer.execute()` weryfikuje plan, wykonuje map load lub selective
+`ConfigurationRestorer.execute()` weryfikuje plan, wykonuje map load lub selective
 clear, odtwarza parentów przed sensorami/controllers, stosuje konfigurację i
-rejestruje wyłącznie utworzone obiekty jako Managed/Scenario Loaded. Końcowy
+rejestruje wyłącznie utworzone obiekty jako Managed/Configuration Loaded. Końcowy
 WorldSynchronizer nie przejmuje innych aktorów.
 
 ## Powtarzalność
@@ -416,7 +416,7 @@ pełnego rollbacku.
 ## Rodzaje
 
 1. Jednostkowe: helpers, converters, validator, settings, state models.
-2. Komponentowe z fake CARLA: controller/services/runtime, scenario round trip.
+2. Komponentowe z fake CARLA: controller/services/runtime, configuration round trip.
 3. Regresyjne: map compatibility, TM lifecycle, Change Model, external refresh.
 4. Manualne E2E: rzeczywisty server/API, GUI, GPU, LAN i multi-client.
 
@@ -521,10 +521,10 @@ i informacją, czy dane pochodzą z E2E czy demonstracji.
 
 | Planowana część | Materiał | Moduły kodu | Diagramy/ilustracje |
 |---|---|---|---|
-| Charakterystyka CARLA | klient–serwer, World/Actor/Sensor, episode, sync/async, TM | `../../services/world.py`, `scenarios/synchronization.py`, `simulation/manager.py` | klient–serwer, actor lifecycle |
+| Charakterystyka CARLA | klient–serwer, World/Actor/Sensor, episode, sync/async, TM | `../../services/world.py`, `world_configurations/synchronization.py`, `simulation/manager.py` | klient–serwer, actor lifecycle |
 | Komunikacja i technologie | Python API, worker, queues, callbacks, processes, timeouts | `../../core/controller.py`, `command_bus.py`, `contracts.py`, `preview/*` | command flow, Connect, Refresh |
 | Projekt i implementacja GUI | Tkinter composition, DataStorage, tabs, services, ownership | `gui/*`, `../../core/state_store.py`, `models/actors.py`, `services/*` | architektura aplikacji, screenshots 1–9 |
-| Configuration Management | schema, capture, preflight, Replace, restore, limits | `../../models/scenarios.py`, `scenarios/*` | Save/Load, parent–sensor |
+| Configuration Management | schema, capture, preflight, Replace, restore, limits | `../../models/world_configurations.py`, `world_configurations/*` | Save/Load, parent–sensor |
 | Movement Control | manual, BasicAgent, walker, TM ownership | `movement/*`, `../../gui/windows/movement_control.py` | Movement/TM model, screenshot 7–8 |
 | Testowanie i weryfikacja | unittest/mock, regresje, E2E matrix, kryteria | `tests/*`, `../TESTING.md` | macierz środowisk, evidence screenshots |
 | Wnioski i rozwój | ograniczenia worker, live tests, distributed coordination, rollback | dokumenty kanoniczne i wyniki przyszłych E2E | diagram luk i proponowane usprawnienia |
@@ -534,7 +534,7 @@ i informacją, czy dane pochodzą z E2E czy demonstracji.
 - [Architektura](ARCHITECTURE.md)
 - [Komunikacja](CARLA_COMMUNICATION.md)
 - [GUI](GUI_FUNCTIONALITIES.md)
-- [Configuration Management](SCENARIO_MANAGEMENT.md)
+- [Configuration Management](CONFIGURATION_MANAGEMENT.md)
 - [Movement](MOVEMENT_CONTROL.md)
 - [Testowanie](TESTING.md)
 
@@ -549,5 +549,5 @@ Poniższe są propozycjami analitycznymi, nie zaimplementowanymi funkcjami:
 - rozdzielenie dużych runtime/controller modules;
 - postęp i anulowanie długich RPC;
 - wersjonowana migracja schema po przekroczeniu v1;
-- lepszy rollback/compensation dla częściowego Scenario Replace;
+- lepszy rollback/compensation dla częściowego Configuration Replace;
 - telemetryka i eksport raportu E2E bez mieszania z dokumentacją planu testów.

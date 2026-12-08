@@ -1,21 +1,21 @@
-from scenarios.capture import ScenarioCapture
-from scenarios.paths import normalize_scenario_path
-from scenarios.loader import ScenarioLoader
-from scenarios.restorer import ScenarioRestorer
-from scenarios.serialization import ScenarioSerializer
-from scenarios.validation import ScenarioValidator
-from scenarios.cleaner import WorldCleaner
+from world_configurations.capture import ConfigurationCapture
+from world_configurations.paths import normalize_configuration_path
+from world_configurations.loader import ConfigurationLoader
+from world_configurations.restorer import ConfigurationRestorer
+from world_configurations.serialization import ConfigurationSerializer
+from world_configurations.validation import ConfigurationValidator
+from world_configurations.cleaner import WorldCleaner
 
 import carla
 
 
-class ScenarioManager:
+class ConfigurationManager:
     def __init__(self, world_cleaner=None):
-        self.capture = ScenarioCapture()
-        self.validator = ScenarioValidator()
-        self.serializer = ScenarioSerializer()
-        self.loader = ScenarioLoader(self.serializer, self.validator)
-        self.restorer = ScenarioRestorer(
+        self.capture = ConfigurationCapture()
+        self.validator = ConfigurationValidator()
+        self.serializer = ConfigurationSerializer()
+        self.loader = ConfigurationLoader(self.serializer, self.validator)
+        self.restorer = ConfigurationRestorer(
             self.loader,
             self.serializer,
             self.validator,
@@ -26,7 +26,7 @@ class ScenarioManager:
     def save(self, world, database, internal_actor_ids, name, path,
              file_format, synchronize, cancel_check=None,
              server_version=None):
-        target = normalize_scenario_path(path, file_format)
+        target = normalize_configuration_path(path, file_format)
         sync_report = synchronize(
             world,
             reason="before_save",
@@ -42,7 +42,7 @@ class ScenarioManager:
         )
         self.validator.validate(document)
         if cancel_check is not None and cancel_check():
-            raise RuntimeError("Scenario save cancelled during disconnect.")
+            raise RuntimeError("Configuration save cancelled during disconnect.")
         file_result = self.serializer.write_atomic(
             document,
             target,

@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 from core.controller import CarlaController
 from gui.windows.movement_control import MovementControlWindow
 from movement.session import MovementControlSessionManager
-from movement.vehicle import AUTOPILOT_DESTINATION
+from movement.vehicle import AUTOPILOT_DESTINATION, NO_CONTROL
 
 
 class FakeVariable:
@@ -26,6 +26,7 @@ def settings_window():
     window.control_pending = False
     window.destination_executor = "basic_agent"
     window.basic_agent_settings_locked = False
+    window._last_basic_agent_settings = None
     window.basic_agent_settings_frame = Mock()
     window.basic_agent_maximum_speed_spinbox = Mock()
     window.basic_agent_adaptive_speed_checkbutton = Mock()
@@ -148,6 +149,29 @@ class BasicAgentGuiSettingsTests(unittest.TestCase):
         self.assertFalse(window.basic_agent_adaptive_speed_var.get())
         self.assertTrue(window.basic_agent_settings_locked)
 
+    def test_idle_telemetry_preserves_edits_for_next_destination(self):
+        window = settings_window()
+        idle_state = {
+            "mode": NO_CONTROL,
+            "destination_executor": "basic_agent",
+            "basic_agent_settings": {
+                "maximum_speed": 50.0,
+                "adaptive_speed": True,
+            },
+            "basic_agent_settings_locked": False,
+        }
+        window._apply_basic_agent_settings_state(idle_state)
+        window.basic_agent_maximum_speed_var.set("65")
+        window.basic_agent_adaptive_speed_var.set(False)
+
+        window._apply_basic_agent_settings_state({**idle_state, "current_speed": 0.1})
+        window._start_vehicle_destination()
+
+        window.on_mode_changed.assert_called_once_with(
+            AUTOPILOT_DESTINATION,
+            {"maximum_speed": 65.0, "adaptive_speed": False},
+        )
+
     def test_controls_are_hidden_for_non_basic_executor(self):
         window = settings_window()
 
@@ -191,7 +215,7 @@ class BasicAgentGuiSettingsTests(unittest.TestCase):
 
     def test_controller_copies_settings_into_worker_command(self):
         controller = object.__new__(CarlaController)
-        controller._scenario_mutation_blocked = Mock(return_value=False)
+        controller._configuration_mutation_blocked = Mock(return_value=False)
         controller._managed_operation_allowed = Mock(return_value=True)
         controller._queue_movement_command = Mock(return_value=True)
         settings = {

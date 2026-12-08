@@ -6,43 +6,43 @@ from types import SimpleNamespace
 from unittest import mock
 
 from core.state_store import DataStorage
-from models.scenarios import (
+from models.world_configurations import (
     ActorCategory,
     ActorOrigin,
     ActorOwnership,
 )
-from scenarios.capture import ScenarioCapture
-from scenarios.cleaner import ClearMode, WorldCleaner
-from scenarios.loader import ScenarioLoader
-from scenarios.restorer import ScenarioRestorer
-from scenarios.serialization import ScenarioSerializer
-from scenarios.synchronization import WorldSynchronizer
-from scenarios.validation import ScenarioValidator
-from tests.scenarios.test_scenario_restoration import (
+from world_configurations.capture import ConfigurationCapture
+from world_configurations.cleaner import ClearMode, WorldCleaner
+from world_configurations.loader import ConfigurationLoader
+from world_configurations.restorer import ConfigurationRestorer
+from world_configurations.serialization import ConfigurationSerializer
+from world_configurations.synchronization import WorldSynchronizer
+from world_configurations.validation import ConfigurationValidator
+from tests.world_configurations.test_configuration_restoration import (
     FakeCarla,
     World,
     add_sensor,
     library,
 )
-from tests.scenarios.test_scenario_serialization import (
+from tests.world_configurations.test_configuration_serialization import (
     FakeActor,
     FakeWeather,
     FakeWorld,
     valid_document,
 )
-from tests.scenarios.test_world_cleaner import (
+from tests.world_configurations.test_world_cleaner import (
     FakeActor as ClearActor,
     FakeWorld as ClearWorld,
 )
 
 
-class ScenarioRoundtripRegressionTests(unittest.TestCase):
+class ConfigurationRoundtripRegressionTests(unittest.TestCase):
     def setUp(self):
-        self.serializer = ScenarioSerializer()
-        self.validator = ScenarioValidator()
-        self.loader = ScenarioLoader(self.serializer, self.validator)
+        self.serializer = ConfigurationSerializer()
+        self.validator = ConfigurationValidator()
+        self.loader = ConfigurationLoader(self.serializer, self.validator)
         self.cleaner = WorldCleaner()
-        self.restorer = ScenarioRestorer(
+        self.restorer = ConfigurationRestorer(
             self.loader,
             self.serializer,
             self.validator,
@@ -108,7 +108,7 @@ class ScenarioRoundtripRegressionTests(unittest.TestCase):
             origin=ActorOrigin.SERVER_DISCOVERED,
         )
 
-        document = ScenarioCapture().capture(world, database, "Adoption")
+        document = ConfigurationCapture().capture(world, database, "Adoption")
 
         self.validator.validate(document)
         self.assertEqual(1, document.capture_report.saved)
@@ -138,7 +138,7 @@ class ScenarioRoundtripRegressionTests(unittest.TestCase):
             origin=ActorOrigin.SERVER_DISCOVERED,
         )
 
-        document = ScenarioCapture().capture(world, database, "Sensor scope")
+        document = ConfigurationCapture().capture(world, database, "Sensor scope")
 
         self.assertEqual([10], [item.captured_runtime_id for item in document.actors])
         self.assertEqual(1, document.capture_report.skipped_external)
@@ -164,7 +164,7 @@ class ScenarioRoundtripRegressionTests(unittest.TestCase):
             ownership=ActorOwnership.MANAGED,
         )
 
-        document = ScenarioCapture().capture(world, database, "Dependency")
+        document = ConfigurationCapture().capture(world, database, "Dependency")
 
         self.assertEqual([], document.actors)
         self.assertEqual(1, document.capture_report.skipped_external)
@@ -182,7 +182,7 @@ class ScenarioRoundtripRegressionTests(unittest.TestCase):
 
         self.assertEqual("success", result.report.status)
         self.assertEqual(ActorOwnership.MANAGED, sensor_info.ownership)
-        self.assertEqual(ActorOrigin.SCENARIO_LOADED, sensor_info.origin)
+        self.assertEqual(ActorOrigin.CONFIGURATION_LOADED, sensor_info.origin)
         self.assertEqual(sensor_data["scenario_id"], sensor_info.scenario_id)
         self.assertEqual(sensor_data["user_name"], sensor_info.user_name)
         self.assertEqual(parent_info.carla_id, sensor_info.parent_id)
@@ -211,7 +211,7 @@ class ScenarioRoundtripRegressionTests(unittest.TestCase):
         plan = self.cleaner.prepare_plan(
             world,
             database,
-            ClearMode.SCENARIO_REPLACE,
+            ClearMode.CONFIGURATION_REPLACE,
         )
         report = self.cleaner.execute_plan(world, plan)
 
@@ -261,7 +261,7 @@ class ScenarioRoundtripRegressionTests(unittest.TestCase):
             max_substeps=10,
         )
 
-        saved_again = ScenarioCapture().capture(
+        saved_again = ConfigurationCapture().capture(
             world,
             database,
             "Round trip",

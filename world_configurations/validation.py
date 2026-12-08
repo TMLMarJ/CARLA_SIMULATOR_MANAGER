@@ -2,12 +2,12 @@ import math
 import uuid
 from collections.abc import Mapping
 
-from scenarios.converters import (
+from world_configurations.converters import (
     VEHICLE_PHYSICS_FIELDS,
     WEATHER_FIELDS,
     WHEEL_PHYSICS_FIELDS,
 )
-from models.scenarios import (
+from models.world_configurations import (
     ActorCategory,
     ActorOrigin,
     ActorOwnership,
@@ -15,17 +15,17 @@ from models.scenarios import (
     DataSource,
     SCENARIO_SCHEMA,
     SCENARIO_SCHEMA_VERSION,
-    ScenarioDocument,
+    ConfigurationDocument,
 )
 
 
-class ScenarioValidationError(ValueError):
+class ConfigurationValidationError(ValueError):
     def __init__(self, errors):
         self.errors = list(errors)
-        super().__init__("Scenario validation failed: " + "; ".join(self.errors))
+        super().__init__("Configuration validation failed: " + "; ".join(self.errors))
 
 
-class ScenarioValidator:
+class ConfigurationValidator:
     CATEGORIES = {
         ActorCategory.VEHICLE,
         ActorCategory.PEDESTRIAN,
@@ -41,7 +41,7 @@ class ScenarioValidator:
     ORIGINS = {
         ActorOrigin.GUI_SPAWNED,
         ActorOrigin.SERVER_DISCOVERED,
-        ActorOrigin.SCENARIO_LOADED,
+        ActorOrigin.CONFIGURATION_LOADED,
         ActorOrigin.ADOPTED_EXTERNAL,
     }
     DATA_SOURCES = {
@@ -64,12 +64,12 @@ class ScenarioValidator:
     def validate(self, document):
         data = (
             document.to_dict()
-            if isinstance(document, ScenarioDocument)
+            if isinstance(document, ConfigurationDocument)
             else document
         )
         errors = []
         if not isinstance(data, Mapping):
-            raise ScenarioValidationError(["Document must be an object."])
+            raise ConfigurationValidationError(["Document must be an object."])
 
         self._validate_header(data, errors)
         self._validate_metadata(data.get("metadata"), errors)
@@ -87,7 +87,7 @@ class ScenarioValidator:
         self._validate_finite(data, "$", errors)
 
         if errors:
-            raise ScenarioValidationError(errors)
+            raise ConfigurationValidationError(errors)
         return data
 
     @staticmethod
@@ -263,19 +263,19 @@ class ScenarioValidator:
             errors.append(f"{path}.transform.space is invalid.")
         location = transform.get("location")
         rotation = transform.get("rotation")
-        ScenarioValidator._validate_vector(
+        ConfigurationValidator._validate_vector(
             location,
             ("x", "y", "z"),
             f"{path}.transform.location",
             errors,
         )
-        ScenarioValidator._validate_vector(
+        ConfigurationValidator._validate_vector(
             rotation,
             ("pitch", "yaw", "roll"),
             f"{path}.transform.rotation",
             errors,
         )
-        if transform.get("source") not in ScenarioValidator.DATA_SOURCES:
+        if transform.get("source") not in ConfigurationValidator.DATA_SOURCES:
             errors.append(f"{path}.transform.source is invalid.")
 
     @staticmethod
@@ -516,14 +516,14 @@ class ScenarioValidator:
             errors.append(f"{path} contains a non-finite number.")
         elif isinstance(value, Mapping):
             for key, item in value.items():
-                ScenarioValidator._validate_finite(
+                ConfigurationValidator._validate_finite(
                     item,
                     f"{path}.{key}",
                     errors,
                 )
         elif isinstance(value, list):
             for index, item in enumerate(value):
-                ScenarioValidator._validate_finite(
+                ConfigurationValidator._validate_finite(
                     item,
                     f"{path}[{index}]",
                     errors,

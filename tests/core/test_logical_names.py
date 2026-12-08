@@ -5,7 +5,7 @@ from unittest import mock
 
 from core.contracts import RuntimeContext
 from core.state_store import DataStorage
-from models.scenarios import ActorOwnership
+from models.world_configurations import ActorOwnership
 from utilities.logical_names import unique_logical_name
 from services.actors import ActorService
 

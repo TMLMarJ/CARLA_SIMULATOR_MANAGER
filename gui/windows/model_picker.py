@@ -1,7 +1,5 @@
 import tkinter as tk
-from typing import List, Any
 
-import carla
 from tkinter import ttk
 from utilities.functions import filter_carla_id_by_type
 

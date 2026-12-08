@@ -31,9 +31,9 @@ class DisconnectRegressionTests(unittest.TestCase):
         controller._shutdown_exclusive_traffic_manager = mock.Mock()
         controller._invalidate_traffic_manager_reference = mock.Mock()
         controller._invalidate_database_world_reference = mock.Mock()
-        controller.scenario_operation_lock = threading.Lock()
+        controller.configuration_operation_lock = threading.Lock()
         controller.active_load_plan = None
-        controller.scenario_operation_kind = None
+        controller.configuration_operation_kind = None
         controller.load_execution_queued = False
         controller.running = True
         controller.data_ready = True

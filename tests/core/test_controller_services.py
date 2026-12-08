@@ -12,6 +12,18 @@ from services.world import WorldService
 
 
 class CommandBusTests(unittest.TestCase):
+    def test_close_cancels_pending_commands_and_wakes_worker(self):
+        bus = CommandBus()
+        bus.put(("spawn", None))
+        bus.put_priority(("pause_simulation", None))
+
+        bus.close(wake_worker=True)
+
+        self.assertFalse(bus.command_queue.put(("refresh", None)))
+        self.assertFalse(bus.priority_command_queue.put(("step", None)))
+        self.assertEqual(("shutdown", None), bus.get_next(0))
+        self.assertEqual((None, None), bus.get_next(0))
+
     def test_priority_and_normal_queues_are_fifo(self):
         bus = CommandBus()
         bus.put(("normal-1", None))

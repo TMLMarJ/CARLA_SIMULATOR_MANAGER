@@ -140,7 +140,7 @@ konfiguracją środowiska.
 ### 1. Odświeżenie inventory
 
 `Refresh World` wywołuje `client.get_world()`. Jeżeli `world.id` jest zgodne z
-`DataStorage.world_id`, `ScenarioRuntime._perform_world_sync()` aktualizuje tylko
+`DataStorage.world_id`, `ConfigurationRuntime._perform_world_sync()` aktualizuje tylko
 aktorów/sensory i raport. Nie resetuje ownership, sterowania, GUI ani cache mapy.
 
 ### 2. Nowy episode i pełna odbudowa
@@ -165,7 +165,7 @@ Nie jest to Clear World ani reconnect transportu RPC.
 ```mermaid
 sequenceDiagram
     participant G as GUI Refresh
-    participant R as ScenarioRuntime
+    participant R as ConfigurationRuntime
     participant C as carla.Client
     participant W as WorldService
     participant D as DataStorage

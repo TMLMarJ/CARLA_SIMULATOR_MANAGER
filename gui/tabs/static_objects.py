@@ -1,5 +1,5 @@
 import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
 import carla
 
@@ -11,7 +11,7 @@ from gui.widgets.actor_common import (
 )
 from gui.windows.actor_editor import EntityEditWindow
 from gui.windows.model_picker import ChangeModelTop
-from gui.windows.transform_editor import ChangeTransformTop
+from gui.windows.transform_editor import ChangeTransformTop, read_transform
 from utilities.functions import (
     actor_ownership_status,
     actor_sensor_status,
@@ -150,7 +150,7 @@ class CustomStaticObjectFrame(tk.Frame):
 
         button_control_frame = ttk.Frame(lower_frame, style="new.TFrame")
         button_control_frame.grid(row=1, column=0, sticky="ew", padx=20, pady=(0, 12))
-        for column in range(3):
+        for column in range(4):
             button_control_frame.grid_columnconfigure(column, weight=1)
 
         ttk.Button(button_frame, text="Spawn Static Object", command=self.spawn_actor, width=20).grid(
@@ -168,6 +168,13 @@ class CustomStaticObjectFrame(tk.Frame):
         ttk.Button(button_control_frame, text="Update Location", command=self.update_location, width=18).grid(
             row=0, column=2, sticky="ew", padx=(0, 10), pady=(0, 8)
         )
+
+        ttk.Button(
+            button_control_frame,
+            text="Take Ownership",
+            command=lambda: self.controller.take_selected_actor_ownership(self.actor_table.tree),
+            width=18,
+        ).grid(row=0, column=3, sticky="ew", pady=(0, 8))
 
     def _create_transform_controls(self, parent):
         position_frame = ttk.Frame(parent, style="new.TFrame")
@@ -206,15 +213,9 @@ class CustomStaticObjectFrame(tk.Frame):
             )
 
     def _current_transform(self):
-        return carla.Transform(
-            carla.Location(
-                x=self.x_position_var.get(), y=self.y_position_var.get(), z=self.z_position_var.get()
-            ),
-            carla.Rotation(
-                pitch=self.pitch_position_var.get(),
-                yaw=self.yaw_position_var.get(),
-                roll=self.roll_position_var.get(),
-            ),
+        return read_transform(
+            x=self.x_position_var, y=self.y_position_var, z=self.z_position_var,
+            pitch=self.pitch_position_var, yaw=self.yaw_position_var, roll=self.roll_position_var,
         )
 
     def update_location(self, event=None):
@@ -311,8 +312,9 @@ class CustomStaticObjectFrame(tk.Frame):
             self.destroy_ghost()
             self.spawn_ghost(blueprint_id=selected_model, transform=transform)
 
-    def get_actor_info(self):
-        transform = self._current_transform()
+    def get_actor_info(self, transform=None):
+        if transform is None:
+            transform = self._current_transform()
         return {
             "name": self.actor_name_var.get(),
             "carla_id": None,
@@ -331,13 +333,18 @@ class CustomStaticObjectFrame(tk.Frame):
         selected_model = self.choose_model.get()
         if selected_model not in self.actor_model:
             return
+        try:
+            transform = self._current_transform()
+        except ValueError as error:
+            messagebox.showerror("Spawn Static Actor", str(error), parent=self)
+            return
         data = {
             "name": self.actor_name_var.get(),
-            "transform": self._current_transform(),
+            "transform": transform,
             "sensors": "",
             "blueprint_id": self.actor_model[selected_model],
         }
-        actor_data = self.get_actor_info()
+        actor_data = self.get_actor_info(transform)
         self.destroy_ghost()
         self.database.spawned_actor_id = None
         self.controller.carla.spawn_actor(data)

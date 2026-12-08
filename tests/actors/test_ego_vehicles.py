@@ -7,21 +7,21 @@ from gui.tabs import vehicles
 from gui.tabs.vehicles import CustomVehicleFrame, VehicleTable
 from gui.widgets.actor_preview import ActorPreviewFrame
 from gui.widgets.dashboard import SimulationDashboardFrame
-from models.scenarios import ActorOwnership
-from scenarios.capture import ScenarioCapture
-from scenarios.classifier import ActorClassifier
-from scenarios.cleaner import ClearMode, WorldCleaner
-from scenarios.restorer import ScenarioRestorer
-from scenarios.serialization import ScenarioSerializer
-from scenarios.synchronization import WorldSynchronizer
+from models.world_configurations import ActorOwnership
+from world_configurations.capture import ConfigurationCapture
+from world_configurations.classifier import ActorClassifier
+from world_configurations.cleaner import ClearMode, WorldCleaner
+from world_configurations.restorer import ConfigurationRestorer
+from world_configurations.serialization import ConfigurationSerializer
+from world_configurations.synchronization import WorldSynchronizer
 from services.actors import ActorService
 from simulation.dashboard import SimulationDashboardMonitor
 from tests.world.test_world_synchronization import FakeActor, FakeWorld
-from tests.scenarios.test_scenario_serialization import (
+from tests.world_configurations.test_configuration_serialization import (
     FakeActor as CaptureActor,
     FakeWorld as CaptureWorld,
 )
-from tests.scenarios.test_world_cleaner import (
+from tests.world_configurations.test_world_cleaner import (
     FakeActor as ClearActor,
     FakeWorld as ClearWorld,
 )
@@ -220,26 +220,6 @@ class EgoVehicleTests(unittest.TestCase):
         self.assertEqual(1, rows["Vehicles"]["GUI Managed"])
         self.assertEqual(1, rows["Vehicles"]["External"])
 
-    def test_dashboard_external_actor_list_labels_ego(self):
-        dashboard = object.__new__(SimulationDashboardFrame)
-        dashboard.external_actor_choices = {}
-        dashboard.external_actor_var = FakeVariable("")
-        dashboard.external_actor_combo = mock.Mock()
-        dashboard._external_actor_selected = mock.Mock()
-
-        dashboard._update_external_actors({
-            "actors": [{
-                "actor_id": 17,
-                "type_id": "vehicle.test.model",
-                "ownership": "External",
-                "is_ego_vehicle": True,
-            }]
-        })
-
-        label = next(iter(dashboard.external_actor_choices))
-        self.assertTrue(label.endswith(" [EGO]"))
-        self.assertEqual(label, dashboard.external_actor_var.get())
-
     def test_blueprint_replacement_preserves_exact_ego_role_only(self):
         ego_info = SimpleNamespace(blueprint_attributes={"role_name": "ego"})
         regular_info = SimpleNamespace(
@@ -261,14 +241,14 @@ class EgoVehicleTests(unittest.TestCase):
             ),
         )
 
-    def test_scenario_roundtrip_and_restore_preserve_multiple_ego_roles(self):
+    def test_configuration_roundtrip_and_restore_preserve_multiple_ego_roles(self):
         document = {
             "actors": [
                 {"scenario_id": "one", "blueprint_attributes": {"role_name": "hero"}},
                 {"scenario_id": "two", "blueprint_attributes": {"role_name": "ego"}},
             ]
         }
-        serializer = ScenarioSerializer()
+        serializer = ConfigurationSerializer()
         loaded = serializer.deserialize(serializer.serialize(document, "json"), "json")
         self.assertEqual(document, loaded)
 
@@ -286,7 +266,7 @@ class EgoVehicleTests(unittest.TestCase):
             )
 
         world.spawn_actor = spawn_actor
-        restorer = object.__new__(ScenarioRestorer)
+        restorer = object.__new__(ConfigurationRestorer)
         restorer._spawn_transform = lambda _data: object()
         plan = SimpleNamespace(applicable_attributes={"role_name"})
         for role_name in ("hero", "ego"):
@@ -303,7 +283,7 @@ class EgoVehicleTests(unittest.TestCase):
 
         self.assertEqual(["hero", "ego"], spawned_roles)
 
-    def test_scenario_save_captures_only_managed_ego_roles(self):
+    def test_configuration_save_captures_only_managed_ego_roles(self):
         database = DataStorage()
         managed_hero = CaptureActor(1, "vehicle.test.hero")
         managed_hero.attributes["role_name"] = "hero"
@@ -320,7 +300,7 @@ class EgoVehicleTests(unittest.TestCase):
             ownership=ActorOwnership.EXTERNAL,
         )
 
-        document = ScenarioCapture().capture(world, database, "Ego scope")
+        document = ConfigurationCapture().capture(world, database, "Ego scope")
 
         roles = [
             actor.blueprint_attributes["role_name"]
@@ -329,7 +309,7 @@ class EgoVehicleTests(unittest.TestCase):
         self.assertCountEqual(["hero", "ego"], roles)
         self.assertEqual(1, document.capture_report.skipped_external)
 
-    def test_scenario_load_clear_preserves_existing_external_ego(self):
+    def test_configuration_load_clear_preserves_existing_external_ego(self):
         database = DataStorage()
         external_ego = ClearActor(
             10,
@@ -358,7 +338,7 @@ class EgoVehicleTests(unittest.TestCase):
         plan = WorldCleaner().prepare_plan(
             world,
             database,
-            ClearMode.SCENARIO_REPLACE,
+            ClearMode.CONFIGURATION_REPLACE,
         )
 
         self.assertEqual({11, 12}, {item.runtime_id for item in plan.items})

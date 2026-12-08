@@ -173,6 +173,8 @@ class SensorService:
                     "This sensor is already being used by another listener."
                 )
 
+            if getattr(preview_buffer, "is_lidar", False) is True:
+                preview_buffer.set_lidar_attributes(sensor.attributes)
             sensor.listen(data["image_callback"])
             self.preview_ids.add(sensor_id)
             self.status_errors.pop(sensor_id, None)

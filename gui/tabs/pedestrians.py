@@ -20,7 +20,7 @@ from gui.widgets.actor_common import (
 )
 from gui.windows.actor_editor import EntityEditWindow
 from gui.windows.model_picker import ChangeModelTop
-from gui.windows.transform_editor import ChangeTransformTop
+from gui.windows.transform_editor import ChangeTransformTop, read_transform
 import carla
 
 
@@ -261,7 +261,7 @@ class CustomPedestrianFrame(tk.Frame):
 
         button_control_frame = ttk.Frame(lower_frame, style="new.TFrame")
         button_control_frame.grid(row=1, column=0, sticky="ew", padx=20, pady=(0, 12))
-        for index in range(4):
+        for index in range(5):
             button_control_frame.grid_columnconfigure(index, weight=1)
 
         #==================================== Buttons ===================================
@@ -281,7 +281,13 @@ class CustomPedestrianFrame(tk.Frame):
             command=self.open_movement_control,
             width=18,
         )
-        movement_button.grid(row=0, column=3, sticky="ew", pady=(0, 8))
+        movement_button.grid(row=0, column=3, sticky="ew", pady=(0, 8), padx=(0, 10))
+        ttk.Button(
+            button_control_frame,
+            text="Take Ownership",
+            command=lambda: self.controller.take_selected_actor_ownership(self.actor_table.tree),
+            width=18,
+        ).grid(row=0, column=4, sticky="ew", pady=(0, 8))
 
     def open_movement_control(self):
         selected_actor = self.actor_table.tree.selection()
@@ -432,17 +438,9 @@ class CustomPedestrianFrame(tk.Frame):
         self._refresh_blueprint_models(preserve_selection=True)
 
     def _current_transform(self):
-        return carla.Transform(
-            carla.Location(
-                x=self.x_position_var.get(),
-                y=self.y_position_var.get(),
-                z=self.z_position_var.get(),
-            ),
-            carla.Rotation(
-                pitch=self.pitch_position_var.get(),
-                yaw=self.yaw_position_var.get(),
-                roll=self.roll_position_var.get(),
-            ),
+        return read_transform(
+            x=self.x_position_var, y=self.y_position_var, z=self.z_position_var,
+            pitch=self.pitch_position_var, yaw=self.yaw_position_var, roll=self.roll_position_var,
         )
 
     def _toggle_ghost_preview(self):
@@ -499,18 +497,11 @@ class CustomPedestrianFrame(tk.Frame):
             return
 
         actor_name = self.actor_name_var.get()
-        transform = carla.Transform(
-            carla.Location(
-                x=self.x_position_var.get(),
-                y=self.y_position_var.get(),
-                z=self.z_position_var.get()
-            ),
-            carla.Rotation(
-                pitch=self.pitch_position_var.get(),
-                yaw=self.yaw_position_var.get(),
-                roll=self.roll_position_var.get()
-            )
-        )
+        try:
+            transform = self._current_transform()
+        except ValueError as error:
+            messagebox.showerror("Spawn Pedestrian", str(error), parent=self)
+            return
         data = {
             "name": actor_name,
             "transform": transform,

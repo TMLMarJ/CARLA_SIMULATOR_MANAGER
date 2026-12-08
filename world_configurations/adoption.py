@@ -1,8 +1,8 @@
 import uuid
 from dataclasses import asdict, dataclass, field
 
-from scenarios.classifier import ActorClassifier
-from models.scenarios import (
+from world_configurations.classifier import ActorClassifier
+from models.world_configurations import (
     ActorCategory,
     ActorOrigin,
     ActorOwnership,
@@ -158,13 +158,15 @@ class ActorAdopter:
             if category == ActorCategory.STATIC_OBJECT and not (
                 info.data_sources.get("spawn_provenance")
                 in self.TRUSTED_STATIC_PROVENANCE
+                or self._is_catalog_prop(database, actor)
             ):
                 return self._report(
                     AdoptionStatus.UNSAFE_TO_ADOPT,
                     runtime_id,
                     world_id,
-                    "CARLA cannot confirm whether this external static actor "
-                    "is a client-spawned object or native map infrastructure.",
+                    "This static actor has no verified spawn provenance. "
+                    "External props must have a supported static.prop blueprint "
+                    "and a non-empty role_name from the spawn description.",
                     category,
                 )
 
@@ -228,6 +230,20 @@ class ActorAdopter:
                 warnings=warnings,
                 dependent_external_sensors=dependent_external_sensors,
             )
+
+    def _is_catalog_prop(self, database, actor):
+        # CARLA 0.9.15/0.9.16 registers native static meshes with mesh_path
+        # and mass, but without the role_name of a spawned prop.
+        type_id = str(actor.type_id)
+        if not type_id.startswith("static.prop.") or not self.classifier.role_name(actor):
+            return False
+        if database.blueprint_lib is None:
+            return False
+        try:
+            blueprint = database.blueprint_lib.find(type_id)
+            return blueprint.id == type_id and blueprint.has_attribute("role_name")
+        except (AttributeError, IndexError, RuntimeError, TypeError, ValueError):
+            return False
 
     @classmethod
     def _identity(cls, actor):

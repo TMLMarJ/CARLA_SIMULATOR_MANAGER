@@ -2,11 +2,11 @@ import carla
 import time
 
 from core.contracts import RuntimeContext
-from models.scenarios import ActorCategory
-from scenarios.adoption import ActorAdoptionReport, AdoptionStatus
-from scenarios.cleaner import StaleClearPlanError, WorldClearReport
-from scenarios.converters import WEATHER_FIELDS
-from scenarios.restorer import ScenarioLoadReport
+from models.world_configurations import ActorCategory
+from world_configurations.adoption import ActorAdoptionReport, AdoptionStatus
+from world_configurations.cleaner import StaleClearPlanError, WorldClearReport
+from world_configurations.converters import WEATHER_FIELDS
+from world_configurations.restorer import ConfigurationLoadReport
 from movement.vehicle import (
     AUTOPILOT,
     AUTOPILOT_DESTINATION,
@@ -29,10 +29,10 @@ from utilities.functions import (
 )
 
 
-class ScenarioRuntime:
-    SCENARIO_COMMANDS = frozenset(('sync_world', 'take_actor_ownership', 'prepare_load_scenario', 'execute_load_scenario', 'save_scenario', 'prepare_clear_world', 'execute_clear_world'))
+class ConfigurationRuntime:
+    CONFIGURATION_COMMANDS = frozenset(('sync_world', 'take_actor_ownership', 'prepare_load_configuration', 'execute_load_configuration', 'save_configuration', 'prepare_clear_world', 'execute_clear_world'))
 
-    def _handle_scenario_runtime_command(self, cmd, data, world, blueprint_library):
+    def _handle_configuration_runtime_command(self, cmd, data, world, blueprint_library):
         if cmd == "sync_world":
             try:
                 world, blueprint_library = self._refresh_world_from_server(
@@ -43,7 +43,7 @@ class ScenarioRuntime:
             except Exception as error:
                 self.world_transition_event.clear()
                 self.dashboard_monitor.record_error(error)
-                self.database.scenario_event_queue.put((
+                self.database.configuration_event_queue.put((
                     "world_sync_error",
                     {"message": str(error), "reason": data or "manual"},
                 ))
@@ -93,16 +93,16 @@ class ScenarioRuntime:
                     message=str(error),
                 )
             finally:
-                with self.scenario_operation_lock:
-                    if self.scenario_operation_kind == "adoption":
-                        self.scenario_operation_pending = False
-                        self.scenario_operation_kind = None
-            self.database.scenario_event_queue.put((
+                with self.configuration_operation_lock:
+                    if self.configuration_operation_kind == "adoption":
+                        self.configuration_operation_pending = False
+                        self.configuration_operation_kind = None
+            self.database.configuration_event_queue.put((
                 "actor_ownership_result",
                 report.to_dict(),
             ))
 
-        if cmd == "prepare_load_scenario":
+        if cmd == "prepare_load_configuration":
             try:
                 if self.shutdown_event.is_set():
                     raise RuntimeError(
@@ -118,43 +118,43 @@ class ScenarioRuntime:
                     available_maps = self.client.get_available_maps()
                 except Exception:
                     pass
-                plan = self.scenario_manager.prepare_load(
+                plan = self.configuration_manager.prepare_load(
                     data["path"],
                     world,
                     available_maps,
                     blueprint_library,
                     server_version=server_version,
                 )
-                with self.scenario_operation_lock:
+                with self.configuration_operation_lock:
                     self.active_load_plan = plan
-                self.database.scenario_event_queue.put((
-                    "scenario_load_preflight_completed",
+                self.database.configuration_event_queue.put((
+                    "configuration_load_preflight_completed",
                     plan.to_dict(),
                 ))
             except Exception as error:
                 self.dashboard_monitor.record_error(error)
-                with self.scenario_operation_lock:
+                with self.configuration_operation_lock:
                     self.active_load_plan = None
-                self.database.scenario_event_queue.put((
-                    "scenario_load_preflight_error",
+                self.database.configuration_event_queue.put((
+                    "configuration_load_preflight_error",
                     {
                         "message": str(error),
                         "path": data.get("path"),
                     },
                 ))
             finally:
-                with self.scenario_operation_lock:
-                    self.scenario_operation_pending = False
-                    self.scenario_operation_kind = None
+                with self.configuration_operation_lock:
+                    self.configuration_operation_pending = False
+                    self.configuration_operation_kind = None
 
-        if cmd == "execute_load_scenario":
+        if cmd == "execute_load_configuration":
             plan = None
             try:
-                with self.scenario_operation_lock:
+                with self.configuration_operation_lock:
                     plan = self.active_load_plan
                 if plan is None or plan.token != data.get("token"):
                     raise RuntimeError(
-                        "The Scenario Load plan is no longer valid. Run "
+                        "The Configuration Load plan is no longer valid. Run "
                         "preflight again."
                     )
                 available_maps = None
@@ -167,7 +167,7 @@ class ScenarioRuntime:
                     server_version = self.client.get_server_version()
                 except Exception:
                     pass
-                result = self.scenario_manager.execute_load(
+                result = self.configuration_manager.execute_load(
                     plan,
                     bool(data.get("confirmed", False)),
                     world,
@@ -178,25 +178,25 @@ class ScenarioRuntime:
                     self._collect_internal_actor_ids,
                     self._prepare_load_clear_lifecycle,
                     self._replace_world_for_load,
-                    self._apply_scenario_world_settings,
-                    self._restore_scenario_control,
+                    self._apply_configuration_world_settings,
+                    self._restore_configuration_control,
                     lambda active_world: self._perform_world_sync(
                         active_world,
-                        reason="after_load_scenario",
+                        reason="after_load_configuration",
                         publish=False,
                     ),
                 )
                 world = result.world
                 blueprint_library = result.blueprint_library
-                self.database.scenario_event_queue.put((
-                    "scenario_load_completed",
+                self.database.configuration_event_queue.put((
+                    "configuration_load_completed",
                     result.report.to_dict(),
                 ))
                 if result.report.map_changed:
                     self._queue_map_preview_generation(world)
             except Exception as error:
                 self.dashboard_monitor.record_error(error)
-                failed = ScenarioLoadReport(
+                failed = ConfigurationLoadReport(
                     name=(
                         str(plan.metadata.get("name", ""))
                         if plan is not None else ""
@@ -208,27 +208,27 @@ class ScenarioRuntime:
                     planned=(plan.actor_count if plan is not None else 0),
                 )
                 failed.add_error("preflight", error)
-                self.database.scenario_event_queue.put((
-                    "scenario_load_completed",
+                self.database.configuration_event_queue.put((
+                    "configuration_load_completed",
                     failed.to_dict(),
                 ))
             finally:
                 self._finish_load_operation()
 
-        if cmd == "save_scenario":
+        if cmd == "save_configuration":
             try:
                 if self.shutdown_event.is_set():
                     raise RuntimeError(
-                        "Scenario save cancelled during disconnect."
+                        "Configuration save cancelled during disconnect."
                     )
                 try:
                     server_version = self.client.get_server_version()
                 except Exception as error:
                     raise RuntimeError(
                         "Could not determine the CARLA server version; "
-                        "scenario was not saved."
+                        "configuration was not saved."
                     ) from error
-                result = self.scenario_manager.save(
+                result = self.configuration_manager.save(
                     world,
                     self.database,
                     self._collect_internal_actor_ids(),
@@ -239,23 +239,23 @@ class ScenarioRuntime:
                     cancel_check=self.shutdown_event.is_set,
                     server_version=server_version,
                 )
-                self.database.scenario_event_queue.put((
-                    "scenario_save_completed",
+                self.database.configuration_event_queue.put((
+                    "configuration_save_completed",
                     result,
                 ))
             except Exception as error:
                 self.dashboard_monitor.record_error(error)
-                self.database.scenario_event_queue.put((
-                    "scenario_save_error",
+                self.database.configuration_event_queue.put((
+                    "configuration_save_error",
                     {
                         "message": str(error),
                         "path": data.get("path"),
                     },
                 ))
             finally:
-                with self.scenario_operation_lock:
-                    self.scenario_operation_pending = False
-                    self.scenario_operation_kind = None
+                with self.configuration_operation_lock:
+                    self.configuration_operation_pending = False
+                    self.configuration_operation_kind = None
 
         if cmd == "prepare_clear_world":
             try:
@@ -272,22 +272,22 @@ class ScenarioRuntime:
                     ),
                     self._map_infrastructure_ids(world),
                 )
-                with self.scenario_operation_lock:
+                with self.configuration_operation_lock:
                     self.active_clear_plan = (
                         plan if plan.planned_count else None
                     )
                     self.clear_execution_queued = False
                     if not plan.planned_count:
-                        self.scenario_operation_pending = False
-                        self.scenario_operation_kind = None
-                self.database.scenario_event_queue.put((
+                        self.configuration_operation_pending = False
+                        self.configuration_operation_kind = None
+                self.database.configuration_event_queue.put((
                     "world_clear_preflight_ready",
                     plan.to_dict(),
                 ))
             except Exception as error:
                 self.dashboard_monitor.record_error(error)
                 self._finish_clear_operation()
-                self.database.scenario_event_queue.put((
+                self.database.configuration_event_queue.put((
                     "world_clear_error",
                     {"message": str(error), "phase": "preflight"},
                 ))
@@ -295,7 +295,7 @@ class ScenarioRuntime:
         if cmd == "execute_clear_world":
             plan = None
             try:
-                with self.scenario_operation_lock:
+                with self.configuration_operation_lock:
                     plan = self.active_clear_plan
                 if plan is None or plan.token != data.get("token"):
                     raise StaleClearPlanError(
@@ -347,7 +347,7 @@ class ScenarioRuntime:
                         "sensors_cleared",
                         None,
                     ))
-                self.database.scenario_event_queue.put((
+                self.database.configuration_event_queue.put((
                     "world_clear_completed",
                     report.to_dict(),
                 ))
@@ -377,7 +377,7 @@ class ScenarioRuntime:
                     sync_report=sync_report,
                     status="failed",
                 )
-                self.database.scenario_event_queue.put((
+                self.database.configuration_event_queue.put((
                     "world_clear_completed",
                     failed_report.to_dict(),
                 ))
@@ -528,23 +528,23 @@ class ScenarioRuntime:
     def _invalidate_pending_episode_operations(self):
         """Discard plans whose actor IDs and world token are now stale."""
         invalidated_load = False
-        with self.scenario_operation_lock:
+        with self.configuration_operation_lock:
             invalidated_load = self.active_load_plan is not None
             self.active_load_plan = None
             self.active_clear_plan = None
             self.load_execution_queued = False
             self.clear_execution_queued = False
-            if self.scenario_operation_kind in (
+            if self.configuration_operation_kind in (
                 "load_preflight", "load", "clear_preflight", "clear"
             ):
                 invalidated_load = invalidated_load or (
-                    self.scenario_operation_kind in ("load_preflight", "load")
+                    self.configuration_operation_kind in ("load_preflight", "load")
                 )
-                self.scenario_operation_pending = False
-                self.scenario_operation_kind = None
+                self.configuration_operation_pending = False
+                self.configuration_operation_kind = None
         if invalidated_load:
-            self.database.scenario_event_queue.put((
-                "scenario_load_plan_invalidated",
+            self.database.configuration_event_queue.put((
+                "configuration_load_plan_invalidated",
                 {
                     "reason": (
                         "The CARLA world episode changed in another client."
@@ -568,7 +568,7 @@ class ScenarioRuntime:
             "world_id": self._world_id(world),
             "map_name": map_name,
         })
-        self.database.scenario_event_queue.put((
+        self.database.configuration_event_queue.put((
             "world_sync_completed",
             report,
         ))
@@ -621,7 +621,7 @@ class ScenarioRuntime:
             )
         report_data["episode_changed"] = False
         if publish:
-            self.database.scenario_event_queue.put((
+            self.database.configuration_event_queue.put((
                 "world_sync_completed",
                 report_data,
             ))
@@ -631,12 +631,12 @@ class ScenarioRuntime:
         with self.database.lock:
             current_world = getattr(self.database, "world", None)
         self._tm_debug_event(
-            "scenario_load_world_begin",
+            "configuration_load_world_begin",
             world=current_world,
             map_name=str(target_map),
         )
-        self.database.scenario_event_queue.put((
-            "scenario_load_destructive_started",
+        self.database.configuration_event_queue.put((
+            "configuration_load_destructive_started",
             {"target_map": str(target_map), "map_change": True},
         ))
         self._shutdown_vehicle_controls(
@@ -644,7 +644,7 @@ class ScenarioRuntime:
             clear_paths=False,
         )
         self._shutdown_walker_ai()
-        self.cleanup_movement_preview("scenario_load")
+        self.cleanup_movement_preview("configuration_load")
         self.cleanup_sensor_previews()
         self.cleanup_preview()
         self.simulation_manager.stop_local_ticks()
@@ -655,18 +655,18 @@ class ScenarioRuntime:
         operation_stage = "traffic_manager_shutdown"
         try:
             self._shutdown_exclusive_traffic_manager(
-                "scenario_load",
+                "configuration_load",
                 strict=True,
             )
             self._invalidate_traffic_manager_reference()
             operation_stage = "resolve_map"
             self._tm_debug_event(
-                "scenario_load_world_rpc_begin",
+                "configuration_load_world_rpc_begin",
                 world=current_world,
                 map_name=str(target_map),
             )
             available_maps = self.client.get_available_maps()
-            map_name = self.scenario_manager.loader.resolve_map(
+            map_name = self.configuration_manager.loader.resolve_map(
                 target_map,
                 available_maps,
             )
@@ -681,11 +681,11 @@ class ScenarioRuntime:
                 self.shutdown_event,
             )
             self._tm_debug_event(
-                "scenario_load_world_rpc_complete",
+                "configuration_load_world_rpc_complete",
                 world=new_world,
                 map_name=map_name,
             )
-            if new_world is None or not self.scenario_manager.loader.maps_equal(
+            if new_world is None or not self.configuration_manager.loader.maps_equal(
                 target_map,
                 new_world.get_map().name,
             ):
@@ -733,7 +733,7 @@ class ScenarioRuntime:
                 self.database.actual_simulation_settings = settings
                 self.database.proposed_simulation_settings = settings.copy()
             self._tm_debug_event(
-                "scenario_load_world_complete",
+                "configuration_load_world_complete",
                 world=new_world,
                 map_name=str(target_map),
             )
@@ -742,7 +742,7 @@ class ScenarioRuntime:
             self.dashboard_monitor.reset_world(
                 self.database,
                 new_world,
-                "Scenario Load map change",
+                "Configuration Load map change",
             )
             return (
                 new_world,
@@ -752,7 +752,7 @@ class ScenarioRuntime:
             )
         except Exception as error:
             diagnostic_error = RuntimeError(
-                "Scenario Load world change failed "
+                "Configuration Load world change failed "
                 f"[stage={operation_stage}, map='{target_map}', "
                 f"error={type(error).__name__}]: {error}"
             )
@@ -763,7 +763,7 @@ class ScenarioRuntime:
         finally:
             self.client.set_timeout(5.0)
 
-    def _apply_scenario_world_settings(self, world, world_data):
+    def _apply_configuration_world_settings(self, world, world_data):
         self.simulation_manager.stop_local_ticks()
         confirmed = self.simulation_manager.apply_settings(
             world,
@@ -788,7 +788,7 @@ class ScenarioRuntime:
         ))
         self._publish_simulation_control_state(force=True)
 
-    def _restore_scenario_control(self, world, actor, data, parent):
+    def _restore_configuration_control(self, world, actor, data, parent):
         warnings = []
         category = data["category"]
         control = data.get("control") or {}
@@ -879,7 +879,7 @@ class ScenarioRuntime:
                     "controller_id": int(actor.id),
                     "target": dict(target),
                     "random_navigation": False,
-                    "status": "Walker AI controller restored from scenario.",
+                    "status": "Walker AI controller restored from configuration.",
                     "error": None,
                 })
         return warnings
@@ -910,25 +910,25 @@ class ScenarioRuntime:
         # destroys must leave a coherent managed actor in the local store.
 
     def _prepare_load_clear_lifecycle(self, plan):
-        self.database.scenario_event_queue.put((
-            "scenario_load_destructive_started",
+        self.database.configuration_event_queue.put((
+            "configuration_load_destructive_started",
             {"target_map": None, "map_change": False},
         ))
         self._prepare_clear_lifecycle(plan)
 
     def _finish_clear_operation(self):
-        with self.scenario_operation_lock:
+        with self.configuration_operation_lock:
             self.active_clear_plan = None
             self.clear_execution_queued = False
-            self.scenario_operation_pending = False
-            self.scenario_operation_kind = None
+            self.configuration_operation_pending = False
+            self.configuration_operation_kind = None
 
     def _finish_load_operation(self):
-        with self.scenario_operation_lock:
+        with self.configuration_operation_lock:
             self.active_load_plan = None
             self.load_execution_queued = False
-            self.scenario_operation_pending = False
-            self.scenario_operation_kind = None
+            self.configuration_operation_pending = False
+            self.configuration_operation_kind = None
 
     def _invalidate_load_plan_if_episode_changed(self, world):
         invalidated = None
@@ -936,16 +936,16 @@ class ScenarioRuntime:
             current_world_id = int(world.id)
         except (AttributeError, TypeError, ValueError):
             current_world_id = None
-        with self.scenario_operation_lock:
-            if self.scenario_operation_kind == "load":
+        with self.configuration_operation_lock:
+            if self.configuration_operation_kind == "load":
                 return False
             plan = self.active_load_plan
             if plan is not None and plan.world_id != current_world_id:
                 invalidated = plan
                 self.active_load_plan = None
         if invalidated is not None:
-            self.database.scenario_event_queue.put((
-                "scenario_load_plan_invalidated",
+            self.database.configuration_event_queue.put((
+                "configuration_load_plan_invalidated",
                 {
                     "token": invalidated.token,
                     "reason": "world_episode_changed",

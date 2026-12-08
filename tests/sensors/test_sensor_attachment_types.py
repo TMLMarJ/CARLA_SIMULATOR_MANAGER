@@ -4,8 +4,8 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from scenarios.restorer import ScenarioRestorer
-from scenarios.serialization import ScenarioSerializer
+from world_configurations.restorer import ConfigurationRestorer
+from world_configurations.serialization import ConfigurationSerializer
 from services.sensors import SensorService
 from utilities.sensor_attachments import resolve_attachment_type
 
@@ -52,7 +52,7 @@ class SensorAttachmentTests(unittest.TestCase):
                 "attachment_type": "SpringArm",
             }]
         }
-        serializer = ScenarioSerializer()
+        serializer = ConfigurationSerializer()
 
         for file_format in ("json", "yaml"):
             with self.subTest(file_format=file_format):
@@ -100,7 +100,7 @@ class SensorAttachmentTests(unittest.TestCase):
         self.assertEqual("Sensor_1", database.add_sensor.call_args.args[2])
 
     def test_restorer_defaults_missing_attachment_to_rigid(self):
-        restorer = object.__new__(ScenarioRestorer)
+        restorer = object.__new__(ConfigurationRestorer)
         restorer.carla = FAKE_CARLA
         restorer._spawn_transform = lambda _data: object()
         actor = SimpleNamespace(

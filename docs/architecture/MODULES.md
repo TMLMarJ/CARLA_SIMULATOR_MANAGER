@@ -20,7 +20,7 @@ Tabela opisuje moduły zawierające logikę produkcyjną po zakończeniu etapu 4
 | `core/contracts.py` | `RuntimeContext` | Minimalny kontekst usług: klient, store, świat i biblioteka blueprintów. |
 | `core/state_store.py` | `DataStorage` | Współdzielony magazyn rejestrów, referencji runtime, kolejek i migawek. |
 | `core/registries.py` | `Actors`, `Sensors` | Rejestry żywych referencji CARLA i odpowiadających im modeli. |
-| `models/actors.py` | `ActorInfo`, `SensorInfo` | Mutowalne modele runtime i metadanych ownership/scenario; korzystają z klasyfikatora i `models.scenarios`. |
+| `models/actors.py` | `ActorInfo`, `SensorInfo` | Mutowalne modele runtime i metadanych ownership/scenario; korzystają z klasyfikatora i `models.world_configurations`. |
 | `utilities/functions.py` | funkcje blueprintów, pogody, transformacji i statusów | Wspólne funkcje pomocnicze dla GUI i kontrolera. Importuje CARLA i `ActorOwnership`. |
 | `core/carla_pythonapi.py` | `resolve_carla_pythonapi_path`, `load_global_route_planner`, `load_basic_agent` | Odnajduje oficjalne moduły CARLA PythonAPI i ładuje `GlobalRoutePlanner` oraz `BasicAgent` z tej samej instalacji. |
 | `services/world.py` | `WorldService` | Retry ładowania mapy i instalacja danych nowego epizodu w istniejącym store. |
@@ -34,7 +34,7 @@ Tabela opisuje moduły zawierające logikę produkcyjną po zakończeniu etapu 4
 | Moduł | Najważniejsze klasy | Odpowiedzialność i zależności |
 |---|---|---|
 | `gui/tabs/home.py` | `CustomMainViewFrame`, `ConnectionFrame`, `SpectatorFrame` | Główny przewijany panel, połączenie, dashboard i Spectator. |
-| `gui/tabs/simulation.py` | `ScenarioSaveFrame`, `SimulationControlFrame` | Save/Load/Clear scenariuszy oraz kontrola ustawień i ticków symulacji. |
+| `gui/tabs/simulation.py` | `ConfigurationManagementFrame`, `SimulationControlFrame` | Save/Load/Clear scenariuszy oraz kontrola ustawień i ticków symulacji. |
 | `gui/tabs/world.py` | `CustomWorldAndWeatherFrame` | Wybór mapy, pogoda i prezentacja cache podglądu mapy. |
 | `gui/tabs/vehicles.py` | `CustomVehicleFrame`, `VehicleTable` | Spawn, ghost, edycja, fizyka i Movement Control pojazdów. |
 | `gui/tabs/pedestrians.py` | `CustomPedestrianFrame`, `ActorTable` | Operacje pieszych, blueprinty i Movement Control. |
@@ -74,21 +74,21 @@ Usunięty pakiet `gui_contents/` nie jest już częścią grafu importów; wszys
 
 | Moduł | Najważniejsze elementy | Odpowiedzialność i zależności |
 |---|---|---|
-| `scenarios/__init__.py` | brak eager eksportów | Lekki punkt pakietu kanonicznego; nie buduje grafu zależności podczas zwykłego importu pakietu. |
-| `models/scenarios.py` | `ActorCategory`, `ActorOwnership`, `ScenarioDocument` i pozostałe dataclasses | Stałe domenowe i model dokumentu scenariusza. |
-| `scenarios/classifier.py` | `ActorClassifier` | Klasyfikuje runtime actor według `type_id`, roli i listy aktorów wewnętrznych. |
-| `scenarios/synchronization.py` | `WorldSynchronizer` | Uzgadnia aktorów CARLA z `DataStorage`, tworzy rekordy external i usuwa rekordy nieaktualne. |
-| `scenarios/adoption.py` | `ActorAdopter`, `ActorAdoptionReport`, `AdoptionStatus` | Weryfikuje tożsamość aktora external i zmienia ownership na managed bez ponownego spawnu. |
-| `scenarios/capture.py` | `ScenarioCapture` | Buduje `ScenarioDocument` ze świata i lokalnych metadanych; zapisuje wyłącznie kwalifikujących się managed actors. |
-| `scenarios/converters.py` | funkcje konwersji transformacji, pogody, blueprintów i fizyki | Granica między obiektami CARLA a strukturami serializowalnymi. |
-| `scenarios/validation.py` | `ScenarioValidator`, `ScenarioValidationError` | Walidacja schematu, typów, UUID, zależności, fizyki i sterowania. |
-| `scenarios/serialization.py` | `ScenarioSerializer`, `ScenarioSerializationError` | JSON/YAML, odczyt ze skrótem SHA-256 i atomowy zapis przez plik tymczasowy. |
-| `scenarios/paths.py` | wyjątki oraz funkcje ścieżek | Normalizacja formatu, rozszerzenia i nazwy pliku scenariusza. |
-| `scenarios/loader.py` | `ScenarioLoader`, `ScenarioLoadPlan`, `ScenarioLoadActorPlan` | Bezinwazyjny preflight, kontrola mapy, blueprintów i kolejności zależności. |
-| `scenarios/restorer.py` | `ScenarioRestorer`, `ScenarioLoadReport` | Ponowna walidacja planu, opcjonalna zmiana mapy, selective clear i odtworzenie aktorów. |
-| `scenarios/cleaner.py` | `WorldCleaner`, `WorldClearPlan`, `WorldClearReport`, `ClearMode` | Planuje i wykonuje usuwanie aktorów z kontrolą tożsamości, zależności i nieaktualnych planów. |
-| `scenarios/manager.py` | `ScenarioManager` | Fasada składająca capture, serializer, validator, loader i restorer. |
-| `scenarios/runtime.py` | `ScenarioRuntime` | Wykonawcza orkiestracja Sync, Take Ownership, Save, Load i Clear oraz lifecycle planów, wywoływana synchronicznie przez worker kontrolera. |
+| `world_configurations/__init__.py` | brak eager eksportów | Lekki punkt pakietu kanonicznego; nie buduje grafu zależności podczas zwykłego importu pakietu. |
+| `models/world_configurations.py` | `ActorCategory`, `ActorOwnership`, `ConfigurationDocument` i pozostałe dataclasses | Stałe domenowe i model dokumentu konfiguracji. |
+| `world_configurations/classifier.py` | `ActorClassifier` | Klasyfikuje runtime actor według `type_id`, roli i listy aktorów wewnętrznych. |
+| `world_configurations/synchronization.py` | `WorldSynchronizer` | Uzgadnia aktorów CARLA z `DataStorage`, tworzy rekordy external i usuwa rekordy nieaktualne. |
+| `world_configurations/adoption.py` | `ActorAdopter`, `ActorAdoptionReport`, `AdoptionStatus` | Weryfikuje tożsamość aktora external i zmienia ownership na managed bez ponownego spawnu. |
+| `world_configurations/capture.py` | `ConfigurationCapture` | Buduje `ConfigurationDocument` ze świata i lokalnych metadanych; zapisuje wyłącznie kwalifikujących się managed actors. |
+| `world_configurations/converters.py` | funkcje konwersji transformacji, pogody, blueprintów i fizyki | Granica między obiektami CARLA a strukturami serializowalnymi. |
+| `world_configurations/validation.py` | `ConfigurationValidator`, `ConfigurationValidationError` | Walidacja schematu, typów, UUID, zależności, fizyki i sterowania. |
+| `world_configurations/serialization.py` | `ConfigurationSerializer`, `ConfigurationSerializationError` | JSON/YAML, odczyt ze skrótem SHA-256 i atomowy zapis przez plik tymczasowy. |
+| `world_configurations/paths.py` | wyjątki oraz funkcje ścieżek | Normalizacja formatu, rozszerzenia i nazwy pliku konfiguracji. |
+| `world_configurations/loader.py` | `ConfigurationLoader`, `ConfigurationLoadPlan`, `ConfigurationLoadActorPlan` | Bezinwazyjny preflight, kontrola mapy, blueprintów i kolejności zależności. |
+| `world_configurations/restorer.py` | `ConfigurationRestorer`, `ConfigurationLoadReport` | Ponowna walidacja planu, opcjonalna zmiana mapy, selective clear i odtworzenie aktorów. |
+| `world_configurations/cleaner.py` | `WorldCleaner`, `WorldClearPlan`, `WorldClearReport`, `ClearMode` | Planuje i wykonuje usuwanie aktorów z kontrolą tożsamości, zależności i nieaktualnych planów. |
+| `world_configurations/manager.py` | `ConfigurationManager` | Fasada składająca capture, serializer, validator, loader i restorer. |
+| `world_configurations/runtime.py` | `ConfigurationRuntime` | Wykonawcza orkiestracja Sync, Take Ownership, Save, Load i Clear oraz lifecycle planów, wywoływana synchronicznie przez worker kontrolera. |
 
 ## Diagram zależności
 
@@ -110,8 +110,8 @@ flowchart TD
     GUI --> MovementDomain[movement.destination / movement.vehicle / movement.walker]
 
     Controller --> Store
-    Controller --> ScenarioRuntime[scenarios.runtime]
-    ScenarioRuntime --> Scenario["scenarios manager/loader/restorer/cleaner"]
+    Controller --> ConfigurationRuntime[world_configurations.runtime]
+    ConfigurationRuntime --> Configuration["world_configurations manager/loader/restorer/cleaner"]
     Controller --> SimulationRuntime[simulation.runtime]
     SimulationRuntime --> Simulation[simulation.manager + simulation.dashboard]
     Controller --> Map[preview.map]
@@ -123,15 +123,15 @@ flowchart TD
     Registries --> Actors[models/actors.py]
     Store --> Simulation
     Store --> MovementDomain
-    Actors --> ScenarioModels[scenario models + classifier]
-    Scenario --> ScenarioModels
+    Actors --> ConfigurationModels[configuration models + classifier]
+    Configuration --> ConfigurationModels
     Spectator --> CARLA[CARLA Python API]
     Controller --> CARLA
 ```
 
 ## Problemy architektoniczne do przyszłej refaktoryzacji
 
-1. **`CarlaController` nadal jest dużym koordynatorem.** Szczegółowe handlery World/Actors/Sensors oraz Movement/Simulation/Scenarios są wydzielone, ale kontroler nadal zawiera rozbudowany lifecycle połączenia i świata, ghost/replacement orchestration, routing wielu komend i koordynację zasobów podglądu.
+1. **`CarlaController` nadal jest dużym koordynatorem.** Szczegółowe handlery World/Actors/Sensors oraz Movement/Simulation/Configurations są wydzielone, ale kontroler nadal zawiera rozbudowany lifecycle połączenia i świata, ghost/replacement orchestration, routing wielu komend i koordynację zasobów podglądu.
 2. **Duży koordynator GUI.** `Manager` został przeniesiony do `gui/application.py`, ale nadal obsługuje jednocześnie composition root, zdarzenia, dialogi i część workflow GUI; dalszy podział wymaga testów prawdziwego lifecycle Tkinter.
 3. **Rozbudowane moduły widoków.** Podział `main_gui_view.py` i `sensors_preview.py` usunął dwie mieszane odpowiedzialności, ale `gui/windows/actor_editor.py`, `gui/windows/movement_control.py` i `gui/tabs/vehicles.py` nadal są duże oraz łączą prezentację z orkiestracją widoku.
 4. **Silne sprzężenie przez `DataStorage`.** Jest to mutable shared state z referencjami CARLA, metadanymi, wynikami i licznymi kolejkami oraz zbiorami stanu. Blokada nie otacza wszystkich odczytów i zapisów.
@@ -144,4 +144,4 @@ flowchart TD
    katalogu Agents nadal wymaga świadomego wyboru środowiska.
 10. **Obsługa błędów jest rozproszona.** Kod miesza wyjątki, słowniki raportów, kolejki, `print` i `messagebox`; liczne szerokie `except Exception` utrudniają klasyfikację awarii.
 
-Nie stwierdzono oczywistego bezpośredniego cyklu importów między modułami produkcyjnymi. `scenarios/__init__.py` pozostaje lekki, a usunięte pakiety zgodności nie uczestniczą już w grafie importów.
+Nie stwierdzono oczywistego bezpośredniego cyklu importów między modułami produkcyjnymi. `world_configurations/__init__.py` pozostaje lekki, a usunięte pakiety zgodności nie uczestniczą już w grafie importów.

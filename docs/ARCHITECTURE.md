@@ -13,7 +13,7 @@ flowchart LR
     U[Użytkownik] --> GUI["Tkinter\nManager + MainView + widoki"]
     GUI -->|publiczne metody / kolejki| CC["CarlaController\nworker thread"]
     CC --> BUS["CommandBus + CommandDispatcher"]
-    CC --> RT["MovementRuntime\nSimulationRuntime\nScenarioRuntime"]
+    CC --> RT["MovementRuntime\nSimulationRuntime\nConfigurationRuntime"]
     BUS --> SVC["WorldService\nActorService\nSensorService"]
     RT --> SVC
     CC <--> DS["DataStorage\nrejestry, stan, event queues"]
@@ -63,7 +63,7 @@ XDG/`~/.cache`), natomiast zasoby dostarczane z repozytorium są tylko czytane.
   Traffic Manager i Movement Preview;
 - `simulation.runtime.SimulationRuntime` — ticki, stan Simulation Control i
   Dashboard;
-- `scenarios.runtime.ScenarioRuntime` — Refresh, ownership, Save/Load i Clear.
+- `world_configurations.runtime.ConfigurationRuntime` — Refresh, ownership, Save/Load i Clear.
 
 `start()` uruchamia daemon thread z `run()`. `_run_controller()` tworzy
 `carla.Client`, pobiera zasoby świata, synchronizuje inventory, a następnie
@@ -127,7 +127,7 @@ fizyki i konfigurację. `runtime_id` CARLA nie jest trwałą tożsamością scen
 
 ## Ownership i klasyfikacja
 
-`models.scenarios.ActorOwnership` rozróżnia:
+`models.world_configurations.ActorOwnership` rozróżnia:
 
 - `managed` — utworzony/odtworzony przez GUI albo jawnie przejęty; można go
   mutować i zapisać;
@@ -153,7 +153,7 @@ Para chroni przed stale references i późnymi zdarzeniami:
 
 ## Synchronizacja świata
 
-`scenarios.synchronization.WorldSynchronizer` odczytuje `world.get_actors()`,
+`world_configurations.synchronization.WorldSynchronizer` odczytuje `world.get_actors()`,
 klasyfikuje aktorów, aktualizuje istniejące rekordy, dodaje nowe jako External i
 usuwa rekordy nieobecne. Pomija aktorów Internal oraz bazową infrastrukturę
 mapy. Po Configuration Load istnieje ograniczona ochrona świeżo zarejestrowanych
@@ -161,7 +161,7 @@ Managed actors przed krótkim opóźnieniem inventory CARLA.
 
 Zwykła synchronizacja nie instaluje nowej mapy, blueprint library ani settings.
 Pełną odbudowę po zewnętrznej zmianie episode realizuje
-`ScenarioRuntime._refresh_world_from_server()` wraz z `WorldService`.
+`ConfigurationRuntime._refresh_world_from_server()` wraz z `WorldService`.
 
 ## Synchronizacja, ticki i długie operacje
 
@@ -174,8 +174,9 @@ Długie RPC nie są wykonywane w wątku Tkinter, ale worker jest pojedynczy:
 długie `load_world`, preflight, restore lub oczekiwanie na potwierdzenie destroy
 opóźnia inne zwykłe polecenia. GUI pozostaje responsywne i pokazuje stan pending.
 Operacje Configuration Management serializuje techniczny
-`scenario_operation_lock` oraz tokeny planów. Zachowane nazwy `Scenario*` są
-elementem wewnętrznego API i schematu zgodnego ze starszymi plikami.
+`configuration_operation_lock` oraz tokeny planów. Historyczne pola
+`scenario_id` i `parent_scenario_id` pozostają elementem schematu zgodnego ze
+starszymi plikami.
 
 ## Podglądy i callbacki sensorów
 
@@ -214,7 +215,7 @@ instaluje nowy świat w istniejącej sesji.
   potwierdza stabilne ID episode przed instalacją;
 - błędy trafiają do kolejek GUI i Dashboardu; nie każdy wyjątek powoduje
   automatyczny reconnect;
-- operacje destrukcyjne raportują częściowy sukces; Scenario Replace nie ma
+- operacje destrukcyjne raportują częściowy sukces; Configuration Replace nie ma
   transakcyjnego rollbacku po rozpoczęciu clear/spawn.
 
 Szczegóły RPC: [CARLA_COMMUNICATION.md](CARLA_COMMUNICATION.md). Funkcjonalności:

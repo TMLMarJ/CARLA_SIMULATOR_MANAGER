@@ -7,15 +7,16 @@ from unittest import mock
 
 from core.controller import CarlaController
 from core.state_store import DataStorage
-from models.scenarios import (
+from models.world_configurations import (
     ActorCategory,
     ActorOrigin,
     ActorOwnership,
     ConfigurationStatus,
 )
-from scenarios.classifier import ActorClassifier
-from scenarios.cleaner import WorldCleaner
-from scenarios.synchronization import WorldSynchronizer
+from world_configurations.adoption import ActorAdopter
+from world_configurations.classifier import ActorClassifier
+from world_configurations.cleaner import WorldCleaner
+from world_configurations.synchronization import WorldSynchronizer
 
 
 class FakeTransform:
@@ -193,6 +194,37 @@ class WorldSynchronizerTests(unittest.TestCase):
         self.assertEqual(ActorOwnership.MANAGED, refreshed.ownership)
         self.assertEqual(1, len(self.database.actors_db.actors_db))
 
+    def test_refresh_after_another_client_adopts_skips_vehicle_physics_rpc(self):
+        vehicle = FakeActor(1, "vehicle.test")
+        world = FakeWorld(1, [vehicle])
+        self.database.actors_db.add_actor(vehicle, "Original")
+        cached_physics = self.database.actors_db.actors_db[1].physics_control
+        other_database = DataStorage()
+        self.synchronizer.synchronize(world, other_database)
+        adopter = ActorAdopter()
+        result = adopter.adopt(
+            world, other_database, adopter.expected_identity(other_database, 1)
+        )
+        self.assertTrue(result.success)
+        new_vehicle = FakeActor(2, "vehicle.test")
+        world = FakeWorld(1, [vehicle, new_vehicle])
+
+        with (
+            mock.patch.object(vehicle, "get_physics_control") as old_rpc,
+            mock.patch.object(new_vehicle, "get_physics_control") as new_rpc,
+        ):
+            report = self.sync(world)
+
+        self.assertTrue(report.success)
+        old_rpc.assert_not_called()
+        new_rpc.assert_not_called()
+        self.assertIs(
+            cached_physics, self.database.actors_db.actors_db[1].physics_control
+        )
+        discovered = self.database.actors_db.actors_db[2]
+        self.assertIsNone(discovered.physics_control)
+        self.assertIn("physics", discovered.missing_fields)
+
     def test_reconnect_handoff_restores_managed_actor_without_proxy_reuse(self):
         original = FakeActor(31, "vehicle.test")
         world = FakeWorld(7, [original])
@@ -357,6 +389,63 @@ class WorldSynchronizerTests(unittest.TestCase):
             publish=False,
         )
 
+    def test_second_client_connect_does_not_read_existing_vehicle_physics(self):
+        vehicles = [FakeActor(101, "vehicle.test"), FakeActor(102, "vehicle.test")]
+        world = FakeWorld(9, vehicles)
+        world.get_map = lambda: SimpleNamespace(name="Town03")
+        for vehicle in vehicles:
+            self.database.actors_db.add_actor(vehicle, f"Vehicle {vehicle.id}")
+            vehicle.get_physics_control = mock.Mock(
+                side_effect=AssertionError("Connect must not request vehicle physics")
+            )
+        second_database = DataStorage()
+        second_client = CarlaController(second_database)
+        second_client._service_dashboard = mock.Mock()
+
+        report = second_client._synchronize_initial_world(world)
+
+        self.assertEqual(2, report["added"])
+        for vehicle in vehicles:
+            vehicle.get_physics_control.assert_not_called()
+            discovered = second_database.actors_db.actors_db[vehicle.id]
+            self.assertEqual(ActorOwnership.EXTERNAL, discovered.ownership)
+            self.assertIn("physics", discovered.missing_fields)
+            self.assertIsNone(discovered.physics_control)
+
+    def test_initial_sync_does_not_restore_an_absent_actor_on_later_refresh(self):
+        actor = FakeActor(120, "vehicle.test", role_name="gui-car")
+        self.sync(FakeWorld(9, [actor]))
+        self.database.actors_db.actors_db[120].ownership = ActorOwnership.MANAGED
+        database = DataStorage(reconnect_state=self.database.export_reconnect_state(
+            infrastructure_world_id=9,
+            infrastructure_map_name="Town03",
+        ))
+        controller = CarlaController(database)
+        controller._perform_world_sync = lambda world, **kwargs: self.synchronizer.synchronize(
+            world, database, reason=kwargs["reason"],
+        )
+        empty_world = FakeWorld(9, [])
+        empty_world.get_map = lambda: SimpleNamespace(name="Town03")
+        controller._synchronize_initial_world(empty_world)
+
+        self.synchronizer.synchronize(FakeWorld(9, [actor]), database)
+
+        self.assertEqual(ActorOwnership.EXTERNAL, database.actors_db.actors_db[120].ownership)
+
+    def test_reconnect_to_different_endpoint_discards_hints_and_baseline(self):
+        database = DataStorage(reconnect_state={
+            "endpoint": ("old-host", 2000),
+            "managed_actor_hints": {(7, 1, "vehicle.test"): {}},
+            "infrastructure_world_id": 7,
+            "infrastructure_actor_ids": [99],
+        })
+
+        controller = CarlaController(database, host="new-host")
+
+        self.assertEqual({}, database.reconnect_actor_hints)
+        self.assertIsNone(controller.map_infrastructure_world_id)
+        self.assertEqual(set(), controller.map_infrastructure_actor_ids)
+
     def test_infrastructure_capture_keeps_role_named_static_actor_visible(self):
         controller = object.__new__(CarlaController)
         controller.world_synchronizer = WorldSynchronizer()
@@ -464,12 +553,12 @@ class OwnershipGuardTests(unittest.TestCase):
         controller = object.__new__(CarlaController)
         controller.database = database
         controller.command_queue = queue.Queue()
-        controller.scenario_operation_lock = threading.Lock()
-        controller.scenario_operation_pending = False
+        controller.configuration_operation_lock = threading.Lock()
+        controller.configuration_operation_pending = False
 
         self.assertFalse(controller.remove_actor(90))
         self.assertTrue(controller.command_queue.empty())
-        event, data = database.scenario_event_queue.get_nowait()
+        event, data = database.configuration_event_queue.get_nowait()
         self.assertEqual("world_sync_operation_blocked", event)
         self.assertEqual(90, data["actor_id"])
 

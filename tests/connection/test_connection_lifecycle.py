@@ -1,12 +1,15 @@
 import inspect
 import queue
+import threading
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
 from core.state_store import DataStorage
+from core.controller import CarlaController
 from gui.application import Manager
 from gui.tabs.world import CustomWorldAndWeatherFrame
+from tests.world_configurations.test_configuration_serialization import FakeWorld
 
 
 def connection_manager():
@@ -19,9 +22,9 @@ def connection_manager():
         show_context=mock.Mock(),
         clear_context=mock.Mock(),
     )
-    scenario_frame = SimpleNamespace(set_connected=mock.Mock())
+    configuration_frame = SimpleNamespace(set_connected=mock.Mock())
     simulation_frame = SimpleNamespace(
-        scenario_frame=scenario_frame,
+        configuration_frame=configuration_frame,
         set_connected=mock.Mock(),
         set_external_busy=mock.Mock(),
     )
@@ -49,10 +52,10 @@ def connection_manager():
     manager.disconnecting = False
     manager.closing = False
     manager.world_changing = False
-    manager.scenario_saving = False
-    manager.scenario_clearing = False
-    manager.scenario_loading = False
-    manager.scenario_load_plan = None
+    manager.configuration_saving = False
+    manager.configuration_clearing = False
+    manager.configuration_loading = False
+    manager.configuration_load_plan = None
     manager.pending_movement_control_actor_id = None
     manager.spectator_preview = SimpleNamespace(
         poll_events=mock.Mock(),
@@ -128,10 +131,10 @@ class ConnectionLifecycleTests(unittest.TestCase):
         manager.connected = True
         manager.disconnecting = True
         manager.world_changing = True
-        manager.scenario_saving = True
-        manager.scenario_clearing = True
-        manager.scenario_loading = True
-        manager.scenario_load_plan = object()
+        manager.configuration_saving = True
+        manager.configuration_clearing = True
+        manager.configuration_loading = True
+        manager.configuration_load_plan = object()
 
         manager.finish_disconnection(error="connection lost")
 
@@ -141,10 +144,10 @@ class ConnectionLifecycleTests(unittest.TestCase):
         self.assertFalse(manager.connected)
         self.assertFalse(manager.disconnecting)
         self.assertFalse(manager.world_changing)
-        self.assertFalse(manager.scenario_saving)
-        self.assertFalse(manager.scenario_clearing)
-        self.assertFalse(manager.scenario_loading)
-        self.assertIsNone(manager.scenario_load_plan)
+        self.assertFalse(manager.configuration_saving)
+        self.assertFalse(manager.configuration_clearing)
+        self.assertFalse(manager.configuration_loading)
+        self.assertIsNone(manager.configuration_load_plan)
         manager.spectator_preview.request_stop.assert_called_once_with()
         manager.movement_control.handle_disconnect.assert_called_once_with()
         manager.main_view.clear_connected_views.assert_called_once_with()
@@ -199,6 +202,90 @@ class ConnectionLifecycleTests(unittest.TestCase):
         manager.close_spectator_preview.assert_called_once_with()
         controller.stop_simulation_control.assert_called_once_with()
         controller.shutdown.assert_called_once_with()
+
+    def test_disconnect_waits_for_worker_and_spectator_before_replacing_session(self):
+        manager = connection_manager()
+        manager.disconnecting = True
+        worker = SimpleNamespace(is_alive=mock.Mock(return_value=True))
+        old_controller = SimpleNamespace(thread=worker)
+        manager.carla = old_controller
+        manager.spectator_preview.is_active.return_value = True
+
+        manager.finish_disconnection()
+        self.assertIs(old_controller, manager.carla)
+        self.assertTrue(manager.disconnecting)
+        worker.is_alive.return_value = False
+        manager.after.call_args.args[1]()
+        self.assertIs(old_controller, manager.carla)
+
+        manager.spectator_preview.is_active.return_value = False
+        manager.after.call_args.args[1]()
+        self.assertIsNone(manager.carla)
+        self.assertFalse(manager.disconnecting)
+        with mock.patch("gui.application.CarlaController") as controller_type:
+            manager.connect_to_carla()
+        self.assertIs(manager.carla, controller_type.return_value)
+        controller_type.return_value.start.assert_called_once_with()
+
+    def test_shutdown_before_worker_connects_makes_no_rpc(self):
+        controller = CarlaController(DataStorage())
+        with mock.patch("core.controller.carla.Client") as client_type:
+            controller.shutdown()
+            controller.start()
+            controller.thread.join(timeout=3)
+
+        self.assertFalse(controller.thread.is_alive())
+        self.assertEqual(("disconnected", None), controller.connection_queue.get_nowait())
+        client_type.assert_not_called()
+
+    def test_worker_stops_polling_and_closes_active_previews(self):
+        database = DataStorage()
+        controller = CarlaController(database)
+        world = FakeWorld()
+        world.get_map = mock.Mock(return_value=SimpleNamespace(
+            name="Town03", get_spawn_points=lambda: [],
+        ))
+        blueprint_library = mock.Mock()
+        blueprint_library.filter.return_value = []
+        world.get_blueprint_library = mock.Mock(return_value=blueprint_library)
+        client = mock.Mock()
+        client.get_world.return_value = world
+        sensor = mock.Mock(is_alive=True)
+        sensor.is_listening.return_value = True
+        database.sensors_db.sensors[57] = sensor
+        controller.sensor_preview_ids.add(57)
+        camera = mock.Mock(is_alive=True)
+        camera.is_listening.return_value = True
+        controller.movement_preview_camera = camera
+        controller.movement_preview_publisher = mock.Mock()
+        publisher = controller.movement_preview_publisher
+        dashboard_polled = threading.Event()
+        controller.dashboard_monitor.update = mock.Mock(
+            side_effect=lambda *args, **kwargs: dashboard_polled.set(),
+        )
+        controller._synchronize_initial_world = mock.Mock(return_value={})
+
+        with mock.patch("core.controller.carla.Client", return_value=client):
+            controller.start()
+            try:
+                if not dashboard_polled.wait(3):
+                    self.fail(f"Dashboard did not poll. Events: {list(controller.connection_queue.queue)}")
+            finally:
+                controller.shutdown()
+                controller.thread.join(timeout=3)
+
+        self.assertFalse(controller.thread.is_alive())
+        self.assertIsNone(controller.client)
+        self.assertIsNone(database.world)
+        self.assertFalse(controller.sync_world())
+        self.assertFalse(controller.priority_command_queue.put(("pause_simulation", None)))
+        self.assertEqual(("connected", {}), controller.connection_queue.get_nowait())
+        self.assertEqual(("disconnected", None), controller.connection_queue.get_nowait())
+        sensor.stop.assert_called_once_with()
+        sensor.destroy.assert_not_called()
+        camera.stop.assert_called_once_with()
+        camera.destroy.assert_called_once_with()
+        publisher.close.assert_called_once_with()
 
     @mock.patch("gui.application.messagebox.askyesno", return_value=False)
     def test_map_change_cancellation_has_no_cleanup_side_effects(self, ask):
@@ -262,7 +349,7 @@ class ConnectionLifecycleTests(unittest.TestCase):
         frame.apply_world_button.configure.assert_not_called()
         frame._wait_for_spectator_close.assert_not_called()
 
-    def test_scenario_load_has_its_own_single_confirmation_path(self):
+    def test_configuration_load_has_its_own_single_confirmation_path(self):
         load_source = inspect.getsource(Manager._handle_load_preflight)
 
         self.assertEqual(1, load_source.count("messagebox.askyesno"))

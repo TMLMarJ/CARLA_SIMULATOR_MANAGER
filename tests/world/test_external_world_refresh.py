@@ -6,7 +6,7 @@ from unittest import mock
 from core.controller import CarlaController
 from core.state_store import DataStorage
 from gui.application import Manager
-from models.scenarios import ActorOwnership
+from models.world_configurations import ActorOwnership
 
 
 class FakeActor:
@@ -137,11 +137,11 @@ class ExternalWorldRefreshTests(unittest.TestCase):
         self.controller.cleanup_movement_preview = mock.Mock(return_value=True)
         self.controller.cleanup_sensor_previews = mock.Mock(return_value=True)
         self.controller.cleanup_preview = mock.Mock(return_value=True)
-        self.controller.scenario_operation_lock = mock.MagicMock()
+        self.controller.configuration_operation_lock = mock.MagicMock()
         self.controller.active_load_plan = None
         self.controller.active_clear_plan = None
-        self.controller.scenario_operation_kind = None
-        self.controller.scenario_operation_pending = False
+        self.controller.configuration_operation_kind = None
+        self.controller.configuration_operation_pending = False
         self.controller.load_execution_queued = False
         self.controller.clear_execution_queued = False
 
@@ -149,7 +149,7 @@ class ExternalWorldRefreshTests(unittest.TestCase):
         reports = []
         while True:
             try:
-                event, data = self.database.scenario_event_queue.get_nowait()
+                event, data = self.database.configuration_event_queue.get_nowait()
             except queue.Empty:
                 break
             if event == "world_sync_completed":

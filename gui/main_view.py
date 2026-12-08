@@ -75,6 +75,9 @@ class MainView(tk.Frame):
     def open_movement_control(self, actor_id):
         self.manager.open_movement_control(actor_id)
 
+    def take_selected_actor_ownership(self, tree):
+        self.manager.take_selected_actor_ownership(tree)
+
     def close_movement_control_for_actor(self, actor_id, reason):
         self.manager.close_movement_control_for_actor(actor_id, reason)
 

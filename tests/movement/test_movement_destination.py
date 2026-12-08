@@ -15,8 +15,8 @@ from movement.destination import (
     validate_vehicle_destination,
 )
 from movement.session import MovementControlSessionManager
-from scenarios.synchronization import WorldSynchronizer
-from tests.scenarios.test_world_cleaner import FakeActor, FakeWorld
+from world_configurations.synchronization import WorldSynchronizer
+from tests.world_configurations.test_world_cleaner import FakeActor, FakeWorld
 
 
 class Location:

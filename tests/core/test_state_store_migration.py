@@ -3,7 +3,7 @@ import unittest
 from core.registries import Actors, Sensors
 from core.state_store import DataStorage
 from models.actors import ActorInfo, SensorInfo
-from models.scenarios import ActorOwnership
+from models.world_configurations import ActorOwnership
 from tests.world.test_world_synchronization import FakeActor, FakeWorld
 
 
