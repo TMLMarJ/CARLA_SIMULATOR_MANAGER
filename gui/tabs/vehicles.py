@@ -19,7 +19,7 @@ from gui.widgets.actor_common import (
 )
 from gui.windows.actor_editor import EntityEditWindow
 from gui.windows.model_picker import ChangeModelTop
-from gui.windows.transform_editor import ChangeTransformTop
+from gui.windows.transform_editor import ChangeTransformTop, read_transform
 import carla
 import numpy as np
 
@@ -401,17 +401,9 @@ class CustomVehicleFrame(tk.Frame):
         )
 
     def _current_transform(self):
-        return carla.Transform(
-            carla.Location(
-                x=self.x_position_var.get(),
-                y=self.y_position_var.get(),
-                z=self.z_position_var.get(),
-            ),
-            carla.Rotation(
-                pitch=self.pitch_position_var.get(),
-                yaw=self.yaw_position_var.get(),
-                roll=self.roll_position_var.get(),
-            ),
+        return read_transform(
+            x=self.x_position_var, y=self.y_position_var, z=self.z_position_var,
+            pitch=self.pitch_position_var, yaw=self.yaw_position_var, roll=self.roll_position_var,
         )
 
     def _toggle_ghost_preview(self):
@@ -460,7 +452,11 @@ class CustomVehicleFrame(tk.Frame):
 
     def spawn_vehicle(self):
         vehicle_name = self.vehicle_name_var.get()
-        transform = self._current_transform()
+        try:
+            transform = self._current_transform()
+        except ValueError as error:
+            messagebox.showerror("Spawn Vehicle", str(error), parent=self)
+            return
         actor_model = filter_carla_id_by_type(
             "vehicle",
             self.choose_class.get().lower(),

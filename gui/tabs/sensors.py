@@ -16,6 +16,7 @@ from gui.windows.sensor_preview import (
     SpatialSensorPreviewTop
 )
 from utilities.functions import actor_ownership_status, hex_to_rgb, rgb_to_hex
+from gui.windows.transform_editor import read_transform
 from utilities.sensor_attachments import ATTACHMENT_TYPE_NAMES
 
 
@@ -407,24 +408,9 @@ class ChangeSensorTransformTop(tk.Toplevel):
 
     def apply(self):
         try:
-            transform = carla.Transform(
-                carla.Location(
-                    x=float(self.transform_vars["x"].get()),
-                    y=float(self.transform_vars["y"].get()),
-                    z=float(self.transform_vars["z"].get())
-                ),
-                carla.Rotation(
-                    pitch=float(self.transform_vars["pitch"].get()),
-                    yaw=float(self.transform_vars["yaw"].get()),
-                    roll=float(self.transform_vars["roll"].get())
-                )
-            )
-        except (tk.TclError, ValueError):
-            messagebox.showerror(
-                "Invalid transform",
-                "Transform values must be numbers.",
-                parent=self
-            )
+            transform = read_transform(**self.transform_vars)
+        except ValueError as error:
+            messagebox.showerror("Invalid transform", str(error), parent=self)
             return
 
         self.transform_change_callback(transform)
@@ -683,18 +669,7 @@ class AddSensorTop(tk.Toplevel):
             return
 
         try:
-            transform = carla.Transform(
-                carla.Location(
-                    x=float(self.transform_vars["x"].get()),
-                    y=float(self.transform_vars["y"].get()),
-                    z=float(self.transform_vars["z"].get())
-                ),
-                carla.Rotation(
-                    pitch=float(self.transform_vars["pitch"].get()),
-                    yaw=float(self.transform_vars["yaw"].get()),
-                    roll=float(self.transform_vars["roll"].get())
-                )
-            )
+            transform = read_transform(**self.transform_vars)
             attributes = {}
             for attribute_id, attribute_info in self.attribute_vars.items():
                 if attribute_info["type"] == carla.ActorAttributeType.RGBColor:

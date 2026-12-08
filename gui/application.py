@@ -1044,16 +1044,7 @@ class Manager(tk.Tk):
         self._refresh_actor_tables()
         world_frame = self.main_view.world_weather_frame
         if world_frame is not None:
-            weather = self.database.actual_weather_data
-            for field in (
-                "cloudiness", "precipitation", "precipitation_deposits",
-                "wind_intensity", "sun_azimuth_angle", "sun_altitude_angle",
-                "fog_density", "fog_distance", "fog_falloff", "wetness",
-                "scattering_intensity", "mie_scattering_scale",
-                "rayleigh_scattering_scale", "dust_storm",
-            ):
-                if field in weather:
-                    getattr(world_frame, f"{field}_var").set(weather[field])
+            world_frame.reset_weather()
             target_map = str(report.get("target_map") or "")
             if target_map:
                 world_frame.selected_map.set(

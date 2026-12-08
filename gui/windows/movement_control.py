@@ -73,6 +73,7 @@ class MovementControlWindow(tk.Toplevel):
         initial_basic_agent_settings = self._initial_basic_agent_settings(
             initial_control_state
         )
+        self._last_basic_agent_settings = initial_basic_agent_settings
         self.basic_agent_maximum_speed_var = tk.StringVar(
             value=self._format_basic_agent_speed(
                 initial_basic_agent_settings["maximum_speed"]
@@ -663,14 +664,17 @@ class MovementControlWindow(tk.Toplevel):
         settings = control_state.get("basic_agent_settings")
         if isinstance(settings, dict):
             normalized = self._initial_basic_agent_settings(control_state)
-            self.basic_agent_maximum_speed_var.set(
-                self._format_basic_agent_speed(
-                    normalized["maximum_speed"]
+            # Telemetry repeats the saved settings while the user is editing.
+            if normalized != self._last_basic_agent_settings:
+                self._last_basic_agent_settings = normalized
+                self.basic_agent_maximum_speed_var.set(
+                    self._format_basic_agent_speed(
+                        normalized["maximum_speed"]
+                    )
                 )
-            )
-            self.basic_agent_adaptive_speed_var.set(
-                normalized["adaptive_speed"]
-            )
+                self.basic_agent_adaptive_speed_var.set(
+                    normalized["adaptive_speed"]
+                )
         self.basic_agent_settings_locked = bool(
             control_state.get("basic_agent_settings_locked", False)
         )

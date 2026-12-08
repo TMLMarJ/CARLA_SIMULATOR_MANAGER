@@ -119,7 +119,6 @@ class WorldSynchronizer:
                         status, missing, warnings = (
                             self._external_completeness(
                                 category,
-                                actor,
                                 relative_transform,
                             )
                         )
@@ -193,7 +192,7 @@ class WorldSynchronizer:
                             attributes=self._attributes(actor),
                         )
                         status, missing, warnings = (
-                            self._external_completeness(category, actor)
+                            self._external_completeness(category)
                         )
                         name = (
                             reconnect_hint["user_name"]
@@ -227,6 +226,8 @@ class WorldSynchronizer:
                                 "user_name": DataSource.DERIVED,
                                 "control": DataSource.UNKNOWN,
                             },
+                            # CARLA 0.9.15 can crash in PhysX on this RPC.
+                            read_physics=False,
                         )
                         actor_info.last_seen_frame = frame
                         with database.lock:
@@ -313,6 +314,7 @@ class WorldSynchronizer:
             warnings=existing.warnings,
             parent_scenario_id=existing.parent_scenario_id,
             data_sources=existing.data_sources,
+            read_physics=False,
         )
         refreshed.last_seen_frame = frame
         if (
@@ -457,7 +459,7 @@ class WorldSynchronizer:
         report.removed += len(stale_actor_ids) + len(stale_sensor_ids)
 
     @staticmethod
-    def _external_completeness(category, actor, relative_transform=None):
+    def _external_completeness(category, relative_transform=None):
         missing = []
         warnings = []
         status = ConfigurationStatus.COMPLETE
@@ -466,17 +468,12 @@ class WorldSynchronizer:
             missing.extend([
                 "control.autopilot_enabled",
                 "control.traffic_manager_port",
+                "physics",
             ])
             warnings.append(
                 "CARLA does not expose Traffic Manager registration."
             )
-            try:
-                physics = actor.get_physics_control()
-            except (AttributeError, RuntimeError):
-                physics = None
-            if physics is None:
-                missing.append("physics")
-                warnings.append("Vehicle physics could not be read.")
+            warnings.append("Vehicle physics is not read during world synchronization.")
             status = ConfigurationStatus.PARTIAL
         elif category == ActorCategory.PEDESTRIAN:
             missing.append("control.intent")

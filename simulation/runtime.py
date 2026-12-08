@@ -21,22 +21,7 @@ class SimulationRuntime:
             current_settings = self.simulation_manager.get_current_settings(
                 world
             )
-            with self.database.lock:
-                previous_settings = self.database.actual_simulation_settings
-                settings_changed = previous_settings != current_settings
-                self.database.actual_simulation_settings = current_settings
-                self.database.proposed_simulation_settings = (
-                    current_settings.copy()
-                )
-            self.simulation_manager.settings_changed(
-                current_settings,
-                preserve_activity=True,
-            )
-            if settings_changed:
-                self.database.simulation_event_queue.put((
-                    "simulation_settings_loaded",
-                    current_settings,
-                ))
+            self._update_observed_simulation_settings(current_settings)
             if not current_settings["synchronous_mode"]:
                 raise RuntimeError(
                     "CARLA is currently asynchronous. Apply Synchronous "
@@ -52,12 +37,29 @@ class SimulationRuntime:
             ))
             self._publish_simulation_control_state(force=True)
 
+    def _update_observed_simulation_settings(self, settings):
+        with self.database.lock:
+            settings_changed = self.database.actual_simulation_settings != settings
+            self.database.actual_simulation_settings = settings
+            self.database.proposed_simulation_settings = settings.copy()
+        self.simulation_manager.settings_changed(settings, preserve_activity=True)
+        if settings_changed:
+            self.database.simulation_event_queue.put((
+                "simulation_settings_loaded",
+                settings,
+            ))
+
     def _service_simulation(self, world):
         if self.simulation_manager.state == SimulationManager.ERROR:
             return None
         if self.simulation_manager.should_tick():
             previous_state = self.simulation_manager.state
             try:
+                settings = self.simulation_manager.get_current_settings(world)
+                if not settings["synchronous_mode"]:
+                    self._update_observed_simulation_settings(settings)
+                    self._publish_simulation_control_state(force=True)
+                    return None
                 self.before_simulation_tick(world)
                 frame = world.tick(self.TICK_TIMEOUT_SECONDS)
                 self.simulation_manager.record_tick(frame)

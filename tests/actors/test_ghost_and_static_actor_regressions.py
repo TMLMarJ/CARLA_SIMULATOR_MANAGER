@@ -1,5 +1,6 @@
 import queue
 import threading
+import tkinter as tk
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -8,6 +9,7 @@ from core.controller import CarlaController
 from core.state_store import DataStorage
 from gui.tabs.vehicles import CustomVehicleFrame
 from gui.widgets.actor_preview import GhostPreview
+from gui.windows.transform_editor import ChangeTransformTop
 from models.world_configurations import ActorOwnership
 from world_configurations.synchronization import WorldSynchronizer
 
@@ -157,6 +159,56 @@ class GhostPreviewTests(unittest.TestCase):
         data = frame.controller.carla.spawn_actor.call_args.args[0]
         self.assertEqual("vehicle.test", data["blueprint_id"])
         self.assertEqual({"color": "1,2,3"}, data["attributes"])
+
+
+class TransformValidationTests(unittest.TestCase):
+    def test_spawn_vehicle_rejects_letters_before_dispatch(self):
+        frame = SimpleNamespace(
+            vehicle_name_var=Value("Vehicle"),
+            x_position_var=Value(0.0),
+            y_position_var=Value(0.0),
+            z_position_var=Value(0.0),
+            pitch_position_var=Value(0.0),
+            yaw_position_var=Value("abc"),
+            roll_position_var=Value(0.0),
+            controller=Mock(),
+        )
+        frame._current_transform = lambda: CustomVehicleFrame._current_transform(frame)
+
+        with patch("gui.tabs.vehicles.messagebox.showerror") as error:
+            CustomVehicleFrame.spawn_vehicle(frame)
+
+        error.assert_called_once_with("Spawn Vehicle", "Yaw must be a number.", parent=frame)
+        frame.controller.carla.spawn_actor.assert_not_called()
+
+    def test_change_transform_rejects_letters_and_accepts_corrected_coordinate(self):
+        tcl = tk.Tcl()
+        editor = SimpleNamespace(
+            location_x=tk.DoubleVar(tcl, value=0.0),
+            location_y=Value(2.0),
+            location_z=Value(3.0),
+            rotation_pitch=Value(0.0),
+            rotation_yaw=Value(90.0),
+            rotation_roll=Value(0.0),
+            transform_change_callback=Mock(),
+            destroy=Mock(),
+        )
+        tcl.setvar(str(editor.location_x), "12abc")
+
+        with patch("gui.windows.transform_editor.messagebox.showerror") as error:
+            ChangeTransformTop.change_transform(editor)
+
+        error.assert_called_once_with("Invalid transform", "X must be a number.", parent=editor)
+        editor.transform_change_callback.assert_not_called()
+        editor.destroy.assert_not_called()
+
+        editor.location_x.set(-12.5)
+        ChangeTransformTop.change_transform(editor)
+
+        transform = editor.transform_change_callback.call_args.args[0]
+        self.assertAlmostEqual(-12.5, transform.location.x)
+        self.assertAlmostEqual(90.0, transform.rotation.yaw)
+        editor.destroy.assert_called_once_with()
 
 
 class StaticInfrastructureTests(unittest.TestCase):

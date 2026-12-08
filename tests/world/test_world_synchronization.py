@@ -13,6 +13,7 @@ from models.world_configurations import (
     ActorOwnership,
     ConfigurationStatus,
 )
+from world_configurations.adoption import ActorAdopter
 from world_configurations.classifier import ActorClassifier
 from world_configurations.cleaner import WorldCleaner
 from world_configurations.synchronization import WorldSynchronizer
@@ -193,6 +194,37 @@ class WorldSynchronizerTests(unittest.TestCase):
         self.assertEqual(ActorOwnership.MANAGED, refreshed.ownership)
         self.assertEqual(1, len(self.database.actors_db.actors_db))
 
+    def test_refresh_after_another_client_adopts_skips_vehicle_physics_rpc(self):
+        vehicle = FakeActor(1, "vehicle.test")
+        world = FakeWorld(1, [vehicle])
+        self.database.actors_db.add_actor(vehicle, "Original")
+        cached_physics = self.database.actors_db.actors_db[1].physics_control
+        other_database = DataStorage()
+        self.synchronizer.synchronize(world, other_database)
+        adopter = ActorAdopter()
+        result = adopter.adopt(
+            world, other_database, adopter.expected_identity(other_database, 1)
+        )
+        self.assertTrue(result.success)
+        new_vehicle = FakeActor(2, "vehicle.test")
+        world = FakeWorld(1, [vehicle, new_vehicle])
+
+        with (
+            mock.patch.object(vehicle, "get_physics_control") as old_rpc,
+            mock.patch.object(new_vehicle, "get_physics_control") as new_rpc,
+        ):
+            report = self.sync(world)
+
+        self.assertTrue(report.success)
+        old_rpc.assert_not_called()
+        new_rpc.assert_not_called()
+        self.assertIs(
+            cached_physics, self.database.actors_db.actors_db[1].physics_control
+        )
+        discovered = self.database.actors_db.actors_db[2]
+        self.assertIsNone(discovered.physics_control)
+        self.assertIn("physics", discovered.missing_fields)
+
     def test_reconnect_handoff_restores_managed_actor_without_proxy_reuse(self):
         original = FakeActor(31, "vehicle.test")
         world = FakeWorld(7, [original])
@@ -356,6 +388,29 @@ class WorldSynchronizerTests(unittest.TestCase):
             reason="initial_connection",
             publish=False,
         )
+
+    def test_second_client_connect_does_not_read_existing_vehicle_physics(self):
+        vehicles = [FakeActor(101, "vehicle.test"), FakeActor(102, "vehicle.test")]
+        world = FakeWorld(9, vehicles)
+        world.get_map = lambda: SimpleNamespace(name="Town03")
+        for vehicle in vehicles:
+            self.database.actors_db.add_actor(vehicle, f"Vehicle {vehicle.id}")
+            vehicle.get_physics_control = mock.Mock(
+                side_effect=AssertionError("Connect must not request vehicle physics")
+            )
+        second_database = DataStorage()
+        second_client = CarlaController(second_database)
+        second_client._service_dashboard = mock.Mock()
+
+        report = second_client._synchronize_initial_world(world)
+
+        self.assertEqual(2, report["added"])
+        for vehicle in vehicles:
+            vehicle.get_physics_control.assert_not_called()
+            discovered = second_database.actors_db.actors_db[vehicle.id]
+            self.assertEqual(ActorOwnership.EXTERNAL, discovered.ownership)
+            self.assertIn("physics", discovered.missing_fields)
+            self.assertIsNone(discovered.physics_control)
 
     def test_initial_sync_does_not_restore_an_absent_actor_on_later_refresh(self):
         actor = FakeActor(120, "vehicle.test", role_name="gui-car")

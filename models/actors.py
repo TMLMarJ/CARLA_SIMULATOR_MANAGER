@@ -65,6 +65,8 @@ class ActorInfo:
         warnings=None,
         parent_scenario_id=None,
         data_sources=None,
+        *,
+        read_physics=True,
     ):
         self.user_name = str(user_name)
         self.scenario_id = str(scenario_id or _new_scenario_id())
@@ -83,9 +85,9 @@ class ActorInfo:
             self.data_sources.setdefault("control", DataSource.GUI)
         self.physics_control = None
         self.last_seen_frame = None
-        self.update_runtime(actor)
+        self.update_runtime(actor, read_physics=read_physics)
 
-    def update_runtime(self, actor, frame=None):
+    def update_runtime(self, actor, frame=None, *, read_physics=True):
         self.carla_id = int(actor.id)
         self.runtime_id = self.carla_id
         self.type_id = str(actor.type_id)
@@ -141,7 +143,10 @@ class ActorInfo:
         )
 
         if self.category == ActorCategory.VEHICLE:
-            physics = _read(actor, "get_physics_control", call=True)
+            physics = (
+                _read(actor, "get_physics_control", call=True)
+                if read_physics else None
+            )
             if physics is not None:
                 self.physics_control = physics
                 self.data_sources["physics"] = DataSource.SERVER

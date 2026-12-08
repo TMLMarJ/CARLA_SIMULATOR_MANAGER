@@ -130,6 +130,36 @@ class ConfigurationLoadGuiTests(unittest.TestCase):
         simulation_frame.set_external_busy.assert_called_once_with(False)
         frame.show_load_error.assert_called_once_with("Invalid JSON.")
 
+    @mock.patch("gui.application.messagebox.showinfo")
+    def test_completed_load_refreshes_weather_and_shows_report(self, show_info):
+        manager, frame, _simulation_frame = self.make_manager()
+        del manager._refresh_after_configuration_load
+        manager._refresh_actor_tables = mock.Mock()
+        manager._refresh_dashboard = mock.Mock()
+        manager.database.actual_weather_data = {"cloudiness": 42.5}
+        world_frame = SimpleNamespace(
+            reset_weather=mock.Mock(),
+            selected_map=mock.Mock(),
+            update_image=mock.Mock(),
+        )
+        manager.main_view.world_weather_frame = world_frame
+        manager.main_view.vehicle_frame = mock.Mock()
+        manager.main_view.actor_frame = mock.Mock()
+        manager.main_view.static_object_frame = mock.Mock()
+        report = {"status": "success", "target_map": "/Game/Carla/Maps/Town04"}
+        manager.database.configuration_event_queue.put((
+            "configuration_load_completed",
+            report,
+        ))
+
+        manager._check_configuration_events()
+
+        world_frame.reset_weather.assert_called_once_with()
+        world_frame.selected_map.set.assert_called_once_with("Town04")
+        manager._refresh_dashboard.assert_called_once_with()
+        frame.show_load_report.assert_called_once_with(report)
+        show_info.assert_called_once()
+
     @mock.patch("gui.application.messagebox.showwarning")
     def test_partial_success_uses_warning_and_unlocks(self, show_warning):
         manager, frame, simulation_frame = self.make_manager()

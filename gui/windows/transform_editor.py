@@ -1,8 +1,29 @@
+import math
 import tkinter as tk
 
 import carla
-from tkinter import ttk
+from tkinter import messagebox, ttk
 from utilities.functions import return_data_from_transform
+
+
+def read_transform(*, x, y, z, pitch, yaw, roll):
+    values = {}
+    for field, variable in (
+        ("X", x), ("Y", y), ("Z", z),
+        ("Pitch", pitch), ("Yaw", yaw), ("Roll", roll),
+    ):
+        try:
+            value = float(variable.get())
+        except (tk.TclError, ValueError):
+            raise ValueError(f"{field} must be a number.") from None
+        if not math.isfinite(value):
+            raise ValueError(f"{field} must be a finite number.")
+        values[field.lower()] = value
+    return carla.Transform(
+        carla.Location(x=values["x"], y=values["y"], z=values["z"]),
+        carla.Rotation(pitch=values["pitch"], yaw=values["yaw"], roll=values["roll"]),
+    )
+
 
 class ChangeTransformTop(tk.Toplevel):
     def __init__(self, parent, available_spawn_points, current_transform, on_transform_change_callback):
@@ -130,17 +151,13 @@ class ChangeTransformTop(tk.Toplevel):
         self.rotation_roll.set(roll)
 
     def change_transform(self):
-        new_transform = carla.Transform(
-            carla.Location(
-                x=self.location_x.get(),
-                y=self.location_y.get(),
-                z=self.location_z.get(),
-            ),
-            carla.Rotation(
-                pitch=self.rotation_pitch.get(),
-                yaw=self.rotation_yaw.get(),
-                roll=self.rotation_roll.get()
+        try:
+            new_transform = read_transform(
+                x=self.location_x, y=self.location_y, z=self.location_z,
+                pitch=self.rotation_pitch, yaw=self.rotation_yaw, roll=self.rotation_roll,
             )
-        )
+        except ValueError as error:
+            messagebox.showerror("Invalid transform", str(error), parent=self)
+            return
         self.transform_change_callback(new_transform)
         self.destroy()
