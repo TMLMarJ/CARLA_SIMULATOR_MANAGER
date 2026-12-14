@@ -306,7 +306,7 @@ class MovementControlSessionManager:
                 self.publisher.close()
             self.preview.request_stop()
             if self.window is not None:
-                self.window.set_closing(reason)
+                self.window.set_closing(f"Stopping: {reason}")
             if self.manager.carla is not None:
                 self.manager.carla.stop_movement_preview(
                     self.session_id,
@@ -321,13 +321,16 @@ class MovementControlSessionManager:
 
     def poll(self):
         for status, data in self.preview.poll_events():
-            if status == "running" and self.window is not None and not self.closing:
+            if (status == "running" and self.window is not None
+                    and not self.closing and not self.camera_started):
                 self.window.set_preview_state(
                     "Pygame ready; starting RGB camera..."
                 )
             elif status == "error":
                 self._show_error(f"Could not run Movement Preview: {data}")
                 self.request_close("Movement Preview error")
+                if self.window is not None:
+                    self.window.set_preview_state("Error")
             elif status == "closed" and not self.closing:
                 reason = data.get("reason", "closed") if isinstance(data, dict) else data
                 self.request_close(f"Pygame preview closed: {reason}")
@@ -494,6 +497,8 @@ class MovementControlSessionManager:
                     self.camera_stopped = True
                     self._show_error(data.get("message", "Movement camera error"))
                     self.request_close("Movement camera error")
+                    if self.window is not None:
+                        self.window.set_preview_state("Error")
                 elif status == "movement_camera_teardown_error":
                     self.camera_stopped = False
                     self._show_error(

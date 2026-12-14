@@ -29,6 +29,10 @@ class WorldService:
 
     @staticmethod
     def load_with_retry(client, map_name, shutdown_event, attempts=10):
+        try:
+            previous_episode = int(client.get_world().id)
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            previous_episode = None
         load_error = None
         validation_error = None
         observed_map = None
@@ -49,7 +53,14 @@ class WorldService:
                     observed_episode = int(current_world.id)
                 except (AttributeError, RuntimeError, TypeError, ValueError):
                     observed_episode = None
-                if maps_equal(observed_map, map_name):
+                # A failed RPC alone cannot confirm a reload of the same map.
+                episode_changed = (
+                    previous_episode is not None and observed_episode is not None
+                    and previous_episode != observed_episode
+                )
+                if maps_equal(observed_map, map_name) and (
+                    load_error is None or episode_changed
+                ):
                     return current_world
                 validation_error = None
             except RuntimeError as error:
@@ -59,7 +70,7 @@ class WorldService:
                     "World change cancelled during shutdown."
                 ) from (validation_error or load_error)
 
-        details = []
+        details = [f"previous episode was {previous_episode}"]
         if observed_map is not None:
             details.append(f"active map is '{observed_map}'")
         if observed_episode is not None:

@@ -1,3 +1,4 @@
+from gui.formatting import FloatField, PhysicsTable, attribute_label
 import math
 import tkinter as tk
 from typing import List
@@ -14,6 +15,12 @@ class EntityEditWindow(tk.Toplevel):
                  blueprint_data=None, show_blueprint=True,
                  show_physics=True):
         super().__init__(parent)
+
+        subject = {"walker": "Pedestrian", "static": "Static Object"}.get(type, type.title())
+        section = "Physics" if not show_blueprint else "Attributes"
+        if show_blueprint and show_physics and type == "vehicle":
+            section = "Attributes and Physics"
+        self.title(f"{subject} {section}")
 
         self.blueprint = blueprint_library.find(blueprint)
         self.entity = entity
@@ -36,21 +43,21 @@ class EntityEditWindow(tk.Toplevel):
                         self.blueprint.set_attribute(attr_id, str(attr_info))
         self.physics_vars = {
             "torque_curve": [],
-            "max_rpm": tk.DoubleVar(value=self.physic.max_rpm),
-            "moi": tk.DoubleVar(value=self.physic.moi),
-            "damping_rate_full_throttle": tk.DoubleVar(value=self.physic.damping_rate_full_throttle),
-            "damping_rate_zero_throttle_clutch_engaged": tk.DoubleVar(value=self.physic.damping_rate_zero_throttle_clutch_engaged),
-            "damping_rate_zero_throttle_clutch_disengaged": tk.DoubleVar(value=self.physic.damping_rate_zero_throttle_clutch_disengaged),
+            "max_rpm": FloatField(value=self.physic.max_rpm),
+            "moi": FloatField(value=self.physic.moi),
+            "damping_rate_full_throttle": FloatField(value=self.physic.damping_rate_full_throttle),
+            "damping_rate_zero_throttle_clutch_engaged": FloatField(value=self.physic.damping_rate_zero_throttle_clutch_engaged),
+            "damping_rate_zero_throttle_clutch_disengaged": FloatField(value=self.physic.damping_rate_zero_throttle_clutch_disengaged),
             "use_gear_autobox": tk.BooleanVar(value=self.physic.use_gear_autobox),
-            "gear_switch_time": tk.DoubleVar(value=self.physic.gear_switch_time),
-            "clutch_strength": tk.DoubleVar(value=self.physic.clutch_strength),
-            "final_ratio": tk.DoubleVar(value=self.physic.final_ratio),
-            "mass": tk.DoubleVar(value=self.physic.mass),
-            "drag_coefficient": tk.DoubleVar(value=self.physic.drag_coefficient),
+            "gear_switch_time": FloatField(value=self.physic.gear_switch_time),
+            "clutch_strength": FloatField(value=self.physic.clutch_strength),
+            "final_ratio": FloatField(value=self.physic.final_ratio),
+            "mass": FloatField(value=self.physic.mass),
+            "drag_coefficient": FloatField(value=self.physic.drag_coefficient),
             "center_of_mass": {
-                "x": tk.DoubleVar(value=self.physic.center_of_mass.x),
-                "y": tk.DoubleVar(value=self.physic.center_of_mass.y),
-                "z": tk.DoubleVar(value=self.physic.center_of_mass.z)
+                "x": FloatField(value=self.physic.center_of_mass.x),
+                "y": FloatField(value=self.physic.center_of_mass.y),
+                "z": FloatField(value=self.physic.center_of_mass.z)
             },
             "steering_curve": [],
             "use_sweep_wheel_collision": tk.BooleanVar(value=self.physic.use_sweep_wheel_collision),
@@ -225,15 +232,12 @@ class EntityEditWindow(tk.Toplevel):
         return wheel_table
 
     def create_attribute_widget(self, attribute, parent_frame):
-        def format_name(name):
-            return str(name).replace("_", " ").title()
-
         arial_bold_ = ("Arial", 10, "bold")
         if attribute.type == carla.ActorAttributeType.Bool:
             default_value = attribute.as_bool()
             var = tk.BooleanVar(value=default_value)
 
-            ttk.Label(parent_frame, text=format_name(attribute.id),
+            ttk.Label(parent_frame, text=attribute_label(attribute.id),
                       font=arial_bold_).grid(row=self.row, column=self.column, sticky="w", padx=20)
             self.row += 1
             ttk.Checkbutton(parent_frame, variable=var).grid(row=self.row, column=self.column, sticky="w", padx=20)
@@ -247,12 +251,12 @@ class EntityEditWindow(tk.Toplevel):
             default_value = attribute.as_int()
             var = tk.IntVar(value=default_value)
 
-            ttk.Label(parent_frame, text=format_name(attribute.id),
+            ttk.Label(parent_frame, text=attribute_label(attribute.id),
                       font=arial_bold_).grid(row=self.row, column=self.column, sticky="w", padx=20)
             self.row += 1
             spinbox = ttk.Spinbox(parent_frame, from_=-1e6, to=1e6, textvariable=var)
             spinbox.grid(row=self.row, column=self.column, sticky="w", padx=20)
-            if "wheel" in format_name(attribute.id).lower() and ("num" in format_name(attribute.id).lower() or "number" in format_name(attribute.id).lower()):
+            if "wheel" in attribute_label(attribute.id).lower() and ("num" in attribute_label(attribute.id).lower() or "number" in attribute_label(attribute.id).lower()):
                 spinbox.configure(state=tk.DISABLED)
             self.attribute_vars[attribute.id] = {
                 "type": attribute.type,
@@ -261,14 +265,14 @@ class EntityEditWindow(tk.Toplevel):
 
         elif attribute.type == carla.ActorAttributeType.Float:
             default_value = attribute.as_float()
-            var = tk.DoubleVar(value=default_value)
+            var = FloatField(value=default_value)
 
-            ttk.Label(parent_frame, text=format_name(attribute.id),
+            ttk.Label(parent_frame, text=attribute_label(attribute.id),
                       font=arial_bold_).grid(row=self.row, column=self.column, sticky="w", padx=20)
             self.row += 1
-            spinbox = ttk.Spinbox(parent_frame, from_=-1e6, to=1e6, textvariable=var, format="%.2f")
+            spinbox = ttk.Spinbox(parent_frame, from_=-1e6, to=1e6, textvariable=var)
             spinbox.grid(row=self.row, column=self.column, sticky="w", padx=20)
-            if "wheel" in format_name(attribute.id).lower() and ("num" in format_name(attribute.id).lower() or "number" in format_name(attribute.id).lower()):
+            if "wheel" in attribute_label(attribute.id).lower() and ("num" in attribute_label(attribute.id).lower() or "number" in attribute_label(attribute.id).lower()):
                 spinbox.configure(state=tk.DISABLED)
             self.attribute_vars[attribute.id] = {
                 "type": attribute.type,
@@ -279,7 +283,7 @@ class EntityEditWindow(tk.Toplevel):
             default_value = attribute.as_str()
             var = tk.StringVar(value=default_value)
 
-            ttk.Label(parent_frame, text=format_name(attribute.id),
+            ttk.Label(parent_frame, text=attribute_label(attribute.id),
                       font=arial_bold_).grid(row=self.row, column=self.column, sticky="w", padx=20)
             self.row += 1
             ttk.Entry(parent_frame, textvariable=var).grid(row=self.row, column=self.column, sticky="w", padx=20)
@@ -293,7 +297,7 @@ class EntityEditWindow(tk.Toplevel):
             default_value = attribute.as_color()
             default_value_hex = rgb_to_hex(f"{default_value.r},{default_value.g},{default_value.b}")
 
-            ttk.Label(parent_frame, text=format_name(attribute.id),
+            ttk.Label(parent_frame, text=attribute_label(attribute.id),
                       font=arial_bold_).grid(row=self.row, column=self.column, sticky="w", padx=20)
             self.row += 1
             color_picker = ColorPicker(parent_frame, color=default_value_hex)
@@ -397,7 +401,7 @@ class GearManagerTable(ttk.Frame):
         self.table_frame.pack(fill="both", expand=True)
 
         columns = ("Gear", "Ratio", "Down Ratio", "Up Ratio")
-        self.treeview = ttk.Treeview(self.table_frame, columns=columns, show="headings", height=10, style="Treeview", selectmode="browse")
+        self.treeview = PhysicsTable(self.table_frame, columns=columns, show="headings", height=10, style="Treeview", selectmode="browse")
         self.treeview.heading("Gear", text="Gear")
         self.treeview.heading("Ratio", text="Ratio")
         self.treeview.heading("Down Ratio", text="Downshift")
@@ -501,7 +505,7 @@ class GearManagerTable(ttk.Frame):
             except ValueError:
                 entry.destroy()
                 return
-            self.treeview.set(row, column, new_value)
+            self.treeview.edit_number(row, column, new_value)
             entry.destroy()
 
         entry.bind("<Return>", save)
@@ -569,9 +573,9 @@ class GearManagerTable(ttk.Frame):
     def get_data(self):
         gears = []
         for item in self._gear_items():
-            ratio = float(self.treeview.set(item, "#2"))
-            down_ratio = float(self.treeview.set(item, "#3"))
-            up_ratio = float(self.treeview.set(item, "#4"))
+            ratio = self.treeview.number(item, "#2")
+            down_ratio = self.treeview.number(item, "#3")
+            up_ratio = self.treeview.number(item, "#4")
             gears.append(carla.GearPhysicsControl(ratio, down_ratio, up_ratio))
         return gears
 
@@ -779,7 +783,7 @@ class TorqueCurveTable(ttk.Frame):
         self.table_frame.pack(fill="both", expand=True)
 
         columns = ("RPM", "Torque")
-        self.treeview = ttk.Treeview(self.table_frame, columns=columns, show="headings", height=10, style="Treeview", selectmode="browse")
+        self.treeview = PhysicsTable(self.table_frame, columns=columns, show="headings", height=10, style="Treeview", selectmode="browse")
         self.treeview.heading("RPM", text="RPM")
         self.treeview.heading("Torque", text="Torque (N*m)")
         self.treeview.column("RPM", width=120, minwidth=90, anchor="center")
@@ -896,7 +900,7 @@ class TorqueCurveTable(ttk.Frame):
             except ValueError:
                 entry.destroy()
                 return
-            self.treeview.set(row, column, new_value)
+            self.treeview.edit_number(row, column, new_value)
             entry.destroy()
             self._refresh_plot()
 
@@ -954,8 +958,8 @@ class TorqueCurveTable(ttk.Frame):
         for item in self.treeview.get_children():
             if item == self.add_button:
                 continue
-            rpm = float(self.treeview.set(item, "RPM"))
-            torque = float(self.treeview.set(item, "Torque"))
+            rpm = self.treeview.number(item, "RPM")
+            torque = self.treeview.number(item, "Torque")
             torque_curve.append(carla.Vector2D(rpm, torque))
         return torque_curve
 
@@ -976,7 +980,7 @@ class SteeringCurveTable(ttk.Frame):
         self.table_frame.pack(fill="both", expand=True)
 
         columns = ("Speed", "Steering Angle")
-        self.treeview = ttk.Treeview(self.table_frame, columns=columns, show="headings", height=10, style="Treeview", selectmode="browse")
+        self.treeview = PhysicsTable(self.table_frame, columns=columns, show="headings", height=10, style="Treeview", selectmode="browse")
         self.treeview.heading("Speed", text="Speed (km/h)")
         self.treeview.heading("Steering Angle", text="Steer Scale")
         self.treeview.column("Speed", width=140, minwidth=100, anchor="center")
@@ -1093,7 +1097,7 @@ class SteeringCurveTable(ttk.Frame):
             except ValueError:
                 entry.destroy()
                 return
-            self.treeview.set(row, column, new_value)
+            self.treeview.edit_number(row, column, new_value)
             entry.destroy()
             self._refresh_plot()
 
@@ -1150,8 +1154,8 @@ class SteeringCurveTable(ttk.Frame):
         for item in self.treeview.get_children():
             if item == self.add_button:
                 continue
-            speed = float(self.treeview.set(item, "Speed"))
-            steering_angle = float(self.treeview.set(item, "Steering Angle"))
+            speed = self.treeview.number(item, "Speed")
+            steering_angle = self.treeview.number(item, "Steering Angle")
             steering_curve.append(carla.Vector2D(speed, steering_angle))
         return steering_curve
 
@@ -1199,7 +1203,7 @@ class WheelsMenu(ttk.Frame):
         )
         self.wheel_frame.grid_columnconfigure(0, weight=1)
         self.wheel_frame.grid_rowconfigure(0, weight=1)
-        self.treeview = ttk.Treeview(
+        self.treeview = PhysicsTable(
             self.wheel_frame,
             columns=columns,
             selectmode="browse",
@@ -1275,7 +1279,7 @@ class WheelsMenu(ttk.Frame):
             except ValueError:
                 entry.destroy()
                 return
-            self.treeview.set(row, column, new_value)
+            self.treeview.edit_number(row, column, new_value)
             entry.destroy()
 
         entry.bind("<Return>", save)
@@ -1286,12 +1290,12 @@ class WheelsMenu(ttk.Frame):
         wheels = []
         for item in self.treeview.get_children():
             wheel_index = self.treeview.index(item)
-            tire_friction = float(self.treeview.set(item, "Tire Friction"))
-            damping_rate = float(self.treeview.set(item, "Damping Rate"))
-            max_steer_angle = float(self.treeview.set(item, "Max Steer Angle"))
-            radius = float(self.treeview.set(item, "Radius"))
-            max_brake_torque = float(self.treeview.set(item, "Max Brake Torque"))
-            max_handbrake_torque = float(self.treeview.set(item, "Max Handbrake Torque"))
+            tire_friction = self.treeview.number(item, "Tire Friction")
+            damping_rate = self.treeview.number(item, "Damping Rate")
+            max_steer_angle = self.treeview.number(item, "Max Steer Angle")
+            radius = self.treeview.number(item, "Radius")
+            max_brake_torque = self.treeview.number(item, "Max Brake Torque")
+            max_handbrake_torque = self.treeview.number(item, "Max Handbrake Torque")
 
             wheel = carla.WheelPhysicsControl(
                 tire_friction=tire_friction,

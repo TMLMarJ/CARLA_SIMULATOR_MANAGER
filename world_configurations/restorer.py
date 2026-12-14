@@ -235,11 +235,13 @@ class ConfigurationRestorer:
                     report.clear_report["remaining_after_clear"] = (
                         remaining_plan.planned_count
                     )
+                    remaining_ids = [item.runtime_id for item in remaining_plan.items]
                     report.add_error(
                         "clear",
                         "Qualifying actors appeared or remained after the "
                         "approved Clear operation. Load did not expand the "
-                        "deletion scope and actor restoration was stopped.",
+                        "deletion scope and actor restoration was stopped. "
+                        f"Remaining IDs (first 20): {remaining_ids[:20]}",
                     )
                     return self._finish(report, world, blueprint_library,
                                         synchronize)
@@ -362,7 +364,10 @@ class ConfigurationRestorer:
                         and parent_id is not None
                         else "actor_spawn"
                     ),
-                    error,
+                    f"{type(error).__name__}: {error} "
+                    f"[episode={load_plan.world_id}, "
+                    f"requested_sync={document['world']['simulation'].get('synchronous_mode')}, "
+                    f"clear={report.clear_report.get('status', 'not run')}]",
                     scenario_id,
                     data.get("user_name"),
                     data.get("blueprint_id"),

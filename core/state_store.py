@@ -60,6 +60,7 @@ class DataStorage:
         self.ghost_preview_request_id = None
         self.ghost_preview_requested_enabled = False
         self.world_lib = None
+        self.weather_event_queue = queue.Queue()
         self.actual_weather_data = None
         self.weather_presets = None
         self.world_changed = False

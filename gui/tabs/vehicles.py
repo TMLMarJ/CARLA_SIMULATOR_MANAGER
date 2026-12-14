@@ -1,3 +1,4 @@
+from gui.formatting import FloatField, rotation_text, coordinates, spawn_label
 import queue
 import tkinter as tk
 import uuid
@@ -11,7 +12,7 @@ from utilities.functions import (
     filter_carla_id_by_type,
     return_data_from_transform,
 )
-from gui.widgets.actor_preview import VehiclePreviewFrame, GhostPreview
+from gui.widgets.actor_preview import VehiclePreviewFrame, GhostPreview, preview_spinbox
 from gui.widgets.actor_common import (
     clear_tree,
     find_tree_item_by_runtime_id,
@@ -70,12 +71,12 @@ class CustomVehicleFrame(tk.Frame):
             "pitch": 0,
             "roll": 0,
         }
-        self.x_position_var = tk.DoubleVar(value=self.database.available_spawn_points[0].location.x if self.database.available_spawn_points else 0)
-        self.y_position_var = tk.DoubleVar(value=self.database.available_spawn_points[0].location.y if self.database.available_spawn_points else 0)
-        self.z_position_var = tk.DoubleVar(value=self.database.available_spawn_points[0].location.z if self.database.available_spawn_points else 0)
-        self.yaw_position_var = tk.DoubleVar(value=self.database.available_spawn_points[0].rotation.yaw if self.database.available_spawn_points else 0)
-        self.pitch_position_var = tk.DoubleVar(value=self.database.available_spawn_points[0].rotation.pitch if self.database.available_spawn_points else 0)
-        self.roll_position_var = tk.DoubleVar(value=self.database.available_spawn_points[0].rotation.roll if self.database.available_spawn_points else 0)
+        self.x_position_var = FloatField(value=self.database.available_spawn_points[0].location.x if self.database.available_spawn_points else 0)
+        self.y_position_var = FloatField(value=self.database.available_spawn_points[0].location.y if self.database.available_spawn_points else 0)
+        self.z_position_var = FloatField(value=self.database.available_spawn_points[0].location.z if self.database.available_spawn_points else 0)
+        self.yaw_position_var = FloatField(value=self.database.available_spawn_points[0].rotation.yaw if self.database.available_spawn_points else 0)
+        self.pitch_position_var = FloatField(value=self.database.available_spawn_points[0].rotation.pitch if self.database.available_spawn_points else 0)
+        self.roll_position_var = FloatField(value=self.database.available_spawn_points[0].rotation.roll if self.database.available_spawn_points else 0)
         self.selected_spawn_point = tk.StringVar()
 
         self.choose_class = tk.StringVar()
@@ -175,9 +176,9 @@ class CustomVehicleFrame(tk.Frame):
         spawn_point_label = ttk.Label(heading_frame, text="Spawn Point", background=self.default_color, font=("Arial", 14, "bold"))
         spawn_point_label.grid(row=4, column=0, columnspan=2, sticky="w", pady=(14, 6))
 
-        self.available_spawn_points = [f"{i}: {point}" for i, point in enumerate(self.database.available_spawn_points)]
+        self.available_spawn_points = [spawn_label(i, point) for i, point in enumerate(self.database.available_spawn_points)]
 
-        self.combobox_spawn_points = ttk.Combobox(heading_frame, textvariable=self.selected_spawn_point, state="readonly")
+        self.combobox_spawn_points = ttk.Combobox(heading_frame, textvariable=self.selected_spawn_point, width=48, state="readonly")
         self.combobox_spawn_points["values"] = self.available_spawn_points
         self.combobox_spawn_points.current(0)
         self.combobox_spawn_points.bind("<<ComboboxSelected>>", self._update_location_from_spawn_point)
@@ -206,20 +207,17 @@ class CustomVehicleFrame(tk.Frame):
 
         x_label = ttk.Label(position_frame, text="X - position", background=self.default_color)
         x_label.grid(row=1, column=0, sticky="nw")
-        x_spinbox = tk.Spinbox(position_frame, from_=-1e9, to=1e9, increment=0.01,
-                                        textvariable=self.x_position_var)
+        x_spinbox = preview_spinbox(position_frame, self, self.vehicle_preview, self.x_position_var)
         x_spinbox.grid(row=2, column=0)
 
         y_label = ttk.Label(position_frame, text="Y - position", background=self.default_color)
         y_label.grid(row=3, column=0, sticky="nw")
-        y_spinbox = tk.Spinbox(position_frame, from_=-1e9, to=1e9, increment=0.01,
-                               textvariable=self.y_position_var)
+        y_spinbox = preview_spinbox(position_frame, self, self.vehicle_preview, self.y_position_var)
         y_spinbox.grid(row=4, column=0)
 
         z_label = ttk.Label(position_frame, text="Z - position", background=self.default_color)
         z_label.grid(row=5, column=0, sticky="nw")
-        z_spinbox = tk.Spinbox(position_frame, from_=-1e9, to=1e9, increment=0.01,
-                               textvariable=self.z_position_var)
+        z_spinbox = preview_spinbox(position_frame, self, self.vehicle_preview, self.z_position_var)
         z_spinbox.grid(row=6, column=0)
 
         rotation_frame = ttk.Frame(location_frame, style="new.TFrame")
@@ -231,20 +229,17 @@ class CustomVehicleFrame(tk.Frame):
 
         yaw_label = ttk.Label(rotation_frame, text="Yaw", background=self.default_color)
         yaw_label.grid(row=1, column=0, sticky="nw")
-        yaw_spinbox = tk.Spinbox(rotation_frame, from_=-1e9, to=1e9, increment=0.01,
-                                 textvariable=self.yaw_position_var)
+        yaw_spinbox = preview_spinbox(rotation_frame, self, self.vehicle_preview, self.yaw_position_var)
         yaw_spinbox.grid(row=2, column=0)
 
         pitch_label = ttk.Label(rotation_frame, text="Pitch", background=self.default_color)
         pitch_label.grid(row=3, column=0, sticky="nw")
-        pitch_spinbox = tk.Spinbox(rotation_frame, from_=-1e9, to=1e9, increment=0.01,
-                                   textvariable=self.pitch_position_var)
+        pitch_spinbox = preview_spinbox(rotation_frame, self, self.vehicle_preview, self.pitch_position_var)
         pitch_spinbox.grid(row=4, column=0)
 
         roll_label = ttk.Label(rotation_frame, text="Roll", background=self.default_color)
         roll_label.grid(row=5, column=0, sticky="nw")
-        roll_spinbox = tk.Spinbox(rotation_frame, from_=-1e9, to=1e9,increment=0.01,
-                                  textvariable=self.roll_position_var)
+        roll_spinbox = preview_spinbox(rotation_frame, self, self.vehicle_preview, self.roll_position_var)
         roll_spinbox.grid(row=6, column=0)
 
         # ==================================== Table ===================================
@@ -321,8 +316,8 @@ class CustomVehicleFrame(tk.Frame):
             self.vehicle_table.tree.item(selected_vehicle)["values"][0],
             self.vehicle_table.tree.item(selected_vehicle)["values"][1],
             self.vehicle_table.tree.item(selected_vehicle)["values"][2],
-            f"({transform.location.x:.2f}, {transform.location.y:.2f}, {transform.location.z:.2f})",
-            f"({transform.rotation.yaw:.2f}, {transform.rotation.pitch:.2f}, {transform.rotation.roll:.2f})",
+            f"({transform.location.x:.3f}, {transform.location.y:.3f}, {transform.location.z:.3f})",
+            rotation_text(transform.rotation),
             self.vehicle_table.tree.item(selected_vehicle)["values"][5],
             self.vehicle_table.tree.item(selected_vehicle)["values"][6]
         ))
@@ -387,7 +382,7 @@ class CustomVehicleFrame(tk.Frame):
 
     def update_spawn_point(self):
         self.available_spawn_points = [
-            f"{index}: {point}"
+            spawn_label(index, point)
             for index, point in enumerate(self.database.available_spawn_points)
         ]
         self.combobox_spawn_points["values"] = self.available_spawn_points
@@ -443,8 +438,8 @@ class CustomVehicleFrame(tk.Frame):
             "name": vehicle_name,
             "carla_id": None,
             "type_id": self.choose_class.get()+":"+self.choose_model.get(),
-            "location": f"({x_pos:.2f}, {y_pos:.2f}, {z_pos:.2f})",
-            "rotation": f"({pitch_pos:.2f}, {yaw_pos:.2f}, {roll_pos:.2f})",
+            "location": f"({x_pos:.3f}, {y_pos:.3f}, {z_pos:.3f})",
+            "rotation": f"({pitch_pos:.3f}, {yaw_pos:.3f}, {roll_pos:.3f})",
             "sensors": "",  # TODO: Implement sensor information retrieval when the sensor management is implemented
             "status": "Managed"
         }
@@ -617,9 +612,8 @@ class CustomVehicleFrame(tk.Frame):
                         continue
                     if request["operation"] == "change_model_config":
                         blueprint_id = request["blueprint_id"]
-                        callback = lambda edited: self._confirm_model_replacement(
-                            request["actor_id"], blueprint_id, edited
-                        )
+                        def callback(edited, actor_id=request["actor_id"], target=blueprint_id):
+                            return self._confirm_model_replacement(actor_id, target, edited)
                         blueprint_data = None
                         physics_data = None
                         show_blueprint = True
@@ -694,11 +688,15 @@ class CustomVehicleFrame(tk.Frame):
             "Changing the model replaces the runtime actor. Movement control "
             "and active sensor previews will be stopped; attached sensors "
             "will be removed. The new model will use its default CARLA "
-            "physics. Continue?",
+            "physics and custom physics settings will be lost. If the new "
+            "vehicle cannot be spawned, the original vehicle may be lost. "
+            "Save the world configuration before continuing. Continue?",
             parent=self,
         )
         if not confirmed:
-            return False
+            # EntityEditWindow keeps the form open only for an explicit False
+            # (a rejected submission). Cancellation completes this dialog.
+            return None
         return self._request_vehicle_replacement(
             actor_id,
             blueprint_id,
@@ -737,12 +735,12 @@ class CustomVehicleFrame(tk.Frame):
             )
             self.choose_class.set(vehicle_data[2].split(":")[0])
             self.choose_model.set(vehicle_data[2].split(":")[1])
-            x_location = float(vehicle_data[3].strip("{(())}").split(",")[0])
-            y_location = float(vehicle_data[3].strip("{(())}").split(",")[1])
-            z_location = float(vehicle_data[3].strip("{(())}").split(",")[2])
-            yaw_rotation = float(vehicle_data[4].strip("{(())}").split(",")[1])
-            pitch_rotation = float(vehicle_data[4].strip("{(())}").split(",")[0])
-            roll_rotation = float(vehicle_data[4].strip("{(())}").split(",")[2])
+            actor = self.database.actors_db.actors_db.get(vehicle_data[1])
+            if actor is None or actor.transform is None:
+                return
+            transform = actor.transform
+            (x_location, y_location, z_location, yaw_rotation,
+             pitch_rotation, roll_rotation) = return_data_from_transform(transform)
             self.x_position_var.set(x_location)
             self.y_position_var.set(y_location)
             self.z_position_var.set(z_location)
@@ -784,7 +782,7 @@ class VehicleTable(ttk.Frame):
             "Location",
             "Rotation",
             "Sensors",
-            "Status"
+            "Ownership"
         )
 
         self.tree = ttk.Treeview(
@@ -801,7 +799,7 @@ class VehicleTable(ttk.Frame):
         self.tree.heading("Location", text="Location")
         self.tree.heading("Rotation", text="Rotation")
         self.tree.heading("Sensors", text="Sensors")
-        self.tree.heading("Status", text="Status")
+        self.tree.heading("Ownership", text="Ownership")
 
         self.tree.column("Vehicle Name", width=240, minwidth=180, anchor="center")
         self.tree.column("ID", width=40, minwidth=40, anchor="center")
@@ -809,7 +807,7 @@ class VehicleTable(ttk.Frame):
         self.tree.column("Location", width=170, minwidth=140, anchor="center")
         self.tree.column("Rotation", width=170, minwidth=140, anchor="center")
         self.tree.column("Sensors", width=80, minwidth=120, anchor="center")
-        self.tree.column("Status", width=80, minwidth=120, anchor="center")
+        self.tree.column("Ownership", width=80, minwidth=120, anchor="center")
 
         scrollbar = ttk.Scrollbar(self, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scrollbar.set)
@@ -905,8 +903,8 @@ class VehicleTable(ttk.Frame):
         name = self.display_name(vehicle_info["name"], is_ego)
         vehicle_id = vehicle_info["carla_id"]
         model = vehicle_info["type_id"]
-        location = f"({vehicle_info['location']})",
-        rotation = f"({vehicle_info['rotation']})",
+        location = coordinates(vehicle_info['location'])
+        rotation = coordinates(vehicle_info['rotation'])
         sensors = actor_sensor_status(self.database, vehicle_id)
         status = vehicle_info.get("status", vehicle_info.get("is_active", "Unknown"))
         tags = (self.EGO_TAG,) if is_ego else ()
@@ -928,8 +926,8 @@ class VehicleTable(ttk.Frame):
             is_ego = bool(vehicle_info.get("is_ego_vehicle", False))
             name = self.display_name(vehicle_info["name"], is_ego)
             model = vehicle_info["type_id"]
-            location = f"({vehicle_info['location']})",
-            rotation = f"({vehicle_info['rotation']})",
+            location = coordinates(vehicle_info['location'])
+            rotation = coordinates(vehicle_info['rotation'])
             sensors = actor_sensor_status(self.database, vehicle_id)
             status = vehicle_info.get("status", vehicle_info.get("is_active", "Unknown"))
             self.tree.item(item, values=(name, vehicle_id, model, location, rotation, sensors, status))
@@ -945,13 +943,11 @@ class VehicleTable(ttk.Frame):
                     "carla_id": actor_info.carla_id,
                     "type_id": actor_info.type_id,
                     "location": (
-                        f"({location.x:.2f}, {location.y:.2f}, {location.z:.2f})"
+                        (location.x, location.y, location.z)
                         if location is not None else "Unknown"
                     ),
                     "rotation": (
-                        f"({transform.rotation.pitch:.2f}, "
-                        f"{transform.rotation.yaw:.2f}, "
-                        f"{transform.rotation.roll:.2f})"
+                        rotation_text(transform.rotation)
                         if transform is not None else "Unknown"
                     ),
                     "sensors": "",  # TODO: Implement sensor information retrieval when the sensor management is implemented

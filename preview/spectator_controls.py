@@ -156,7 +156,7 @@ def process_window_events(pygame, input_state, config):
 
 def update_window_caption(pygame, move_speed):
     pygame.display.set_caption(
-        f"CARLA Spectator View | Speed: {move_speed:.1f} m/s"
+        f"Spectator Preview | Speed: {move_speed:.1f} m/s"
     )
 
 

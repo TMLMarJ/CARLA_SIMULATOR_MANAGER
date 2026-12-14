@@ -28,3 +28,12 @@ class BlueprintService:
                     continue
             blueprint.set_attribute(attribute_name, str(attribute_value))
         return blueprint
+
+    @staticmethod
+    def validate_replacement(blueprint, attributes):
+        for key, value in attributes.items():
+            if not blueprint.has_attribute(key):
+                raise ValueError(f"Unknown attribute '{key}' on {blueprint.id}.")
+            if not blueprint.get_attribute(key).is_modifiable:
+                raise ValueError(f"Attribute '{key}' on {blueprint.id} is read-only.")
+            blueprint.set_attribute(key, str(value))

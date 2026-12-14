@@ -8,6 +8,7 @@ from movement.destination import (
     DESTINATION_EMPTY,
     waypoint_candidates,
 )
+from gui.formatting import FloatText
 from gui.widgets.navigation_map import COMPACT, INTERACTIVE, NavigationMap
 from movement.vehicle import (
     AUTOPILOT_DESTINATION,
@@ -141,11 +142,11 @@ class MovementControlWindow(tk.Toplevel):
             )
         )
         manual_direction = initial_control_state.get("manual_direction") or {}
-        self.walker_direction_x_var = tk.StringVar(
-            value=f"{float(manual_direction.get('x', 1.0)):.3f}"
+        self.walker_direction_x_var = FloatText(
+            value=manual_direction.get('x', 1.0)
         )
-        self.walker_direction_y_var = tk.StringVar(
-            value=f"{float(manual_direction.get('y', 0.0)):.3f}"
+        self.walker_direction_y_var = FloatText(
+            value=manual_direction.get('y', 0.0)
         )
 
         actor_frame = ttk.LabelFrame(
@@ -202,7 +203,7 @@ class MovementControlWindow(tk.Toplevel):
             pady=8,
         )
         self.destination_vars = {
-            axis: tk.StringVar(value="") for axis in ("x", "y", "z")
+            axis: FloatText(value="") for axis in ("x", "y", "z")
         }
         for column, axis in enumerate(("x", "y", "z")):
             ttk.Label(destination_frame, text=f"{axis.upper()}:").grid(
@@ -707,7 +708,7 @@ class MovementControlWindow(tk.Toplevel):
                 variable.set("")
             return
         for axis in ("x", "y", "z"):
-            self.destination_vars[axis].set(f"{float(point[axis]):.3f}")
+            self.destination_vars[axis].set(point[axis])
 
     def _destination_fields(self):
         return {
@@ -1056,10 +1057,10 @@ class MovementControlWindow(tk.Toplevel):
                 self._walker_speed_state_update = False
         direction = state.get("manual_direction") or {}
         self.walker_direction_x_var.set(
-            f"{float(direction.get('x', 1.0)):.3f}"
+            direction.get('x', 1.0)
         )
         self.walker_direction_y_var.set(
-            f"{float(direction.get('y', 0.0)):.3f}"
+            direction.get('y', 0.0)
         )
         if not self.walker_speed_pending:
             self.walker_toggle_button.configure(state="normal")
@@ -1155,7 +1156,7 @@ class DestinationMapWindow(tk.Toplevel):
         self.destination = destination
         self.route = None
         self.candidates = []
-        self.title("Select Destination on CARLA Map")
+        self.title("Destination Selection")
         self.geometry("900x720")
         self.minsize(620, 480)
         self.configure(bg="#F7E7D3")
@@ -1189,14 +1190,14 @@ class DestinationMapWindow(tk.Toplevel):
             self.lane_frame,
             textvariable=self.lane_var,
             state="readonly",
-            width=65,
+            width=1,
         )
-        self.lane_combo.pack(side="left", fill="x", expand=True, padx=(0, 6))
         ttk.Button(
             self.lane_frame,
             text="Use selected waypoint",
             command=self._use_selected_candidate,
-        ).pack(side="left")
+        ).pack(side="right")
+        self.lane_combo.pack(side="left", fill="x", expand=True, padx=(0, 6))
         self.lane_frame.grid_remove()
         self.update_map(map_data, destination)
 
@@ -1211,7 +1212,7 @@ class DestinationMapWindow(tk.Toplevel):
             self.destination = map_data.get("destination")
         self.route = map_data.get("route", self.route)
         map_name = str(map_data.get("map_name") or "CARLA map")
-        self.title(f"Select Destination — {map_name}")
+        self.title(f"Destination Selection — {map_name}")
         self.navigation_map.set_map_data(map_data)
         self.navigation_map.set_navigation(
             self.actor_snapshot,

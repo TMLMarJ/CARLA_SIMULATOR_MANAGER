@@ -1,3 +1,4 @@
+from gui.formatting import FloatField, rotation_text, attribute_label, coordinates
 import queue
 import tkinter as tk
 from tkinter import messagebox, ttk
@@ -64,11 +65,11 @@ class CustomSensorFrame(tk.Frame):
             self.tree.heading(column, text=column)
 
         column_specs = {
-            "Name": (125, 100, True),
+            "Name": (115, 90, True),
             "ID": (50, 45, False),
-            "Type": (185, 150, True),
-            "Parent": (135, 110, True),
-            "Transform": (285, 240, True),
+            "Type": (175, 130, True),
+            "Parent": (125, 95, True),
+            "Transform": (265, 150, True),
             "Attachment": (110, 95, False),
             "Status": (75, 70, False),
             "Ownership": (85, 80, False),
@@ -286,12 +287,8 @@ class CustomSensorFrame(tk.Frame):
                     transform_text = "Unknown"
                 else:
                     transform_text = (
-                        f"L {transform.location.x:.1f},"
-                        f"{transform.location.y:.1f},"
-                        f"{transform.location.z:.1f} | "
-                        f"R {transform.rotation.pitch:.1f},"
-                        f"{transform.rotation.yaw:.1f},"
-                        f"{transform.rotation.roll:.1f}"
+                        f"L {coordinates((transform.location.x, transform.location.y, transform.location.z))} | "
+                        f"R {rotation_text(transform.rotation)}"
                     )
                 self.tree.insert("", "end", values=(
                     sensor_info.user_name,
@@ -353,12 +350,12 @@ class ChangeSensorTransformTop(tk.Toplevel):
         self.configure(bg=self.default_color)
 
         self.transform_vars = {
-            "x": tk.DoubleVar(value=current_transform.location.x),
-            "y": tk.DoubleVar(value=current_transform.location.y),
-            "z": tk.DoubleVar(value=current_transform.location.z),
-            "pitch": tk.DoubleVar(value=current_transform.rotation.pitch),
-            "yaw": tk.DoubleVar(value=current_transform.rotation.yaw),
-            "roll": tk.DoubleVar(value=current_transform.rotation.roll)
+            "x": FloatField(value=current_transform.location.x),
+            "y": FloatField(value=current_transform.location.y),
+            "z": FloatField(value=current_transform.location.z),
+            "pitch": FloatField(value=current_transform.rotation.pitch),
+            "yaw": FloatField(value=current_transform.rotation.yaw),
+            "roll": FloatField(value=current_transform.rotation.roll)
         }
 
         self._create_widgets()
@@ -436,12 +433,12 @@ class AddSensorTop(tk.Toplevel):
         self.blueprint_var = tk.StringVar()
         self.attachment_type_var = tk.StringVar(value="Rigid")
         self.transform_vars = {
-            "x": tk.DoubleVar(value=0.0),
-            "y": tk.DoubleVar(value=0.0),
-            "z": tk.DoubleVar(value=0.0),
-            "pitch": tk.DoubleVar(value=0.0),
-            "yaw": tk.DoubleVar(value=0.0),
-            "roll": tk.DoubleVar(value=0.0)
+            "x": FloatField(value=0.0),
+            "y": FloatField(value=0.0),
+            "z": FloatField(value=0.0),
+            "pitch": FloatField(value=0.0),
+            "yaw": FloatField(value=0.0),
+            "roll": FloatField(value=0.0)
         }
 
         self._create_widgets()
@@ -603,7 +600,7 @@ class AddSensorTop(tk.Toplevel):
                 row += 1
 
     def _create_attribute_widget(self, attribute, row, column):
-        label = str(attribute.id).replace("_", " ").title()
+        label = attribute_label(attribute.id)
         ttk.Label(self.attributes_frame, text=label).grid(
             row=row * 2, column=column, sticky="w", padx=8, pady=(6, 2)
         )
@@ -619,7 +616,10 @@ class AddSensorTop(tk.Toplevel):
             )
             attribute_value = variable
         elif attribute.type == carla.ActorAttributeType.Float:
-            variable = tk.DoubleVar(value=attribute.as_float())
+            variable = FloatField(
+                value=attribute.as_float(),
+                fine=attribute.id == "sensor_tick" or "noise" in attribute.id,
+            )
             widget = ttk.Spinbox(
                 self.attributes_frame,
                 from_=-1e9,

@@ -97,7 +97,6 @@ class CustomWorldAndWeatherFrame(tk.Frame):
         self.map_preview_cache = MapPreviewCache()
         self.map_preview_check = None
         self._world_control_frame_setup()
-        self._poll_map_preview_events()
 
         # Weather Config
         self.weather_control_frame = ttk.LabelFrame(
@@ -110,6 +109,7 @@ class CustomWorldAndWeatherFrame(tk.Frame):
         self.weather_presets_data = self.database.weather_presets
         self._weather_control_frame_setup()
         self.reset_weather()
+        self._poll_map_preview_events()
 
     def _world_control_frame_setup(self):
         heading = tk.Label(self.world_control_frame_selection, text="World Control", bg=self.default_color,
@@ -145,7 +145,27 @@ class CustomWorldAndWeatherFrame(tk.Frame):
         self.world_control_frame_image.grid_columnconfigure(0, weight=1)
         self.world_control_frame_image.grid_rowconfigure(0, weight=1)
 
+    def _refresh_weather(self):
+        if not self.carla.refresh_weather():
+            messagebox.showerror("Weather Control", "Weather request rejected.", parent=self)
+
+    def _poll_weather_events(self):
+        while True:
+            try:
+                world_id, generation, error = self.database.weather_event_queue.get_nowait()
+            except queue.Empty:
+                return
+            with self.database.lock:
+                if (world_id, generation) != (self.database.world_id, self.database.world_generation):
+                    continue
+                weather = dict(self.database.actual_weather_data or {})
+            if error:
+                messagebox.showerror("Weather Control", error, parent=self)
+            elif weather:
+                self._show_weather(weather)
+
     def reset_weather(self):
+        """Populate from the worker snapshot during setup and world changes."""
         with self.database.lock:
             weather = dict(self.database.actual_weather_data or {})
         if weather:
@@ -190,24 +210,24 @@ class CustomWorldAndWeatherFrame(tk.Frame):
 
         weather_columns = (
             (
-                ("Cloudiness (0-100)", "cloudiness", 0, 100, 0.1),
-                ("Precipitation Deposits (0-100)", "precipitation_deposits", 0, 100, 0.1),
-                ("Sun Azimuth Angle (0-360)", "sun_azimuth_angle", 0, 360, 0.1),
-                ("Fog Density (0-100)", "fog_density", 0, 100, 0.1),
-                ("Fog Falloff (>0)", "fog_falloff", 0, 1e12, 0.00001),
+                ("Cloudiness", "cloudiness", 0, 100, 0.1),
+                ("Precipitation Deposits", "precipitation_deposits", 0, 100, 0.1),
+                ("Sun Azimuth Angle (°)", "sun_azimuth_angle", 0, 360, 0.1),
+                ("Fog Density", "fog_density", 0, 100, 0.1),
+                ("Fog Falloff", "fog_falloff", 0, 1e12, 0.00001),
             ),
             (
-                ("Precipitation (0-100)", "precipitation", 0, 100, 0.1),
-                ("Wind Intensity (0-100)", "wind_intensity", 0, 100, 0.1),
-                ("Sun Altitude (-90-90)", "sun_altitude_angle", -90, 90, 0.1),
-                ("Fog Distance (>0)", "fog_distance", 0, 1e12, 0.0001),
-                ("Wetness (0-100)", "wetness", 0, 100, 0.1),
+                ("Precipitation", "precipitation", 0, 100, 0.1),
+                ("Wind Intensity", "wind_intensity", 0, 100, 0.1),
+                ("Sun Altitude Angle (°)", "sun_altitude_angle", -90, 90, 0.1),
+                ("Fog Distance (m)", "fog_distance", 0, 1e12, 0.0001),
+                ("Wetness (%)", "wetness", 0, 100, 0.1),
             ),
             (
-                ("Scattering Intensity (>0)", "scattering_intensity", 0, 1e9, 0.000001),
-                ("Mie Scattering Scale (>0)", "mie_scattering_scale", 0, 1e9, 0.0001),
-                ("Rayleigh Scattering Scale (>0)", "rayleigh_scattering_scale", 0, 1e9, 0.001),
-                ("Dust Storm (0-100)", "dust_storm", 0, 100, 0.1),
+                ("Scattering Intensity", "scattering_intensity", 0, 1e9, 0.000001),
+                ("Mie Scattering Scale", "mie_scattering_scale", 0, 1e9, 0.0001),
+                ("Rayleigh Scattering Scale", "rayleigh_scattering_scale", 0, 1e9, 0.001),
+                ("Dust Storm", "dust_storm", 0, 100, 0.1),
             ),
             (),
         )
@@ -244,7 +264,7 @@ class CustomWorldAndWeatherFrame(tk.Frame):
         refresh_button = ttk.Button(
             button_frame,
             text="Refresh",
-            command=self.reset_weather,
+            command=self._refresh_weather,
             width=10
         )
         refresh_button.pack(side="left")
@@ -266,7 +286,8 @@ class CustomWorldAndWeatherFrame(tk.Frame):
             messagebox.showerror("Weather Control", "Enter a number in every weather field.", parent=self)
             return
         self._show_weather(weather_dict)
-        self.carla.change_weather(parse_weather_to_carla(weather_dict))
+        if not self.carla.change_weather(parse_weather_to_carla(weather_dict)):
+            messagebox.showerror("Weather Control", "Weather request rejected.", parent=self)
 
     def update_image(self, event):
         self.map_display = self._load_map_image()
@@ -309,6 +330,7 @@ class CustomWorldAndWeatherFrame(tk.Frame):
 
     def _poll_map_preview_events(self):
         self.map_preview_check = None
+        self._poll_weather_events()
         try:
             while True:
                 event_name, data = self.database.map_preview_event_queue.get_nowait()

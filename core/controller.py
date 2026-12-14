@@ -1,3 +1,4 @@
+import math
 import queue
 import threading
 
@@ -40,6 +41,21 @@ from services.sensors import SensorService
 from services.weather import apply_weather
 from services.world import WorldService
 from utilities.sensor_attachments import resolve_attachment_type
+
+
+def ghost_camera_transform(transform):
+    """Rotate the original (+5, +3, +2) offset around the actor's vertical axis."""
+    yaw = transform.rotation.yaw
+    angle = math.radians(yaw)
+    c, s = math.cos(angle), math.sin(angle)
+    location = transform.location
+    return carla.Transform(
+        carla.Location(x=location.x + 5 * c - 3 * s,
+                       y=location.y + 5 * s + 3 * c,
+                       z=location.z + 2),
+        carla.Rotation(pitch=-15.0, yaw=(220.0 + yaw) % 360.0, roll=0.0),
+    )
+
 
 class CarlaController(MovementRuntime, SimulationRuntime, ConfigurationRuntime):
     TICK_TIMEOUT_SECONDS = 5.0
@@ -253,6 +269,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ConfigurationRuntime):
             "spawn": self._dispatch_spawn,
             "change_world": self._dispatch_change_world,
             "change_weather": self._dispatch_change_weather,
+            "refresh_weather": self._dispatch_change_weather,
             "remove_actor": self._dispatch_remove_actor,
             "set_actor_transform": self._dispatch_set_actor_transform,
             "attach_sensor": self._dispatch_attach_sensor,
@@ -426,7 +443,33 @@ class CarlaController(MovementRuntime, SimulationRuntime, ConfigurationRuntime):
             self.world_transition_event.clear()
 
     def _dispatch_change_weather(self, context, data):
-        context.world = apply_weather(context.client, data)
+        world_id, generation, weather = data
+        database = self.database
+        with database.lock:
+            if (world_id, generation) != (database.world_id, database.world_generation):
+                return
+        operation = "Refresh"
+        try:
+            if world_id is None:
+                raise RuntimeError("No active CARLA world.")
+            if weather is not None:
+                operation = "Apply"
+                apply_weather(context.client, weather, world_id)
+                operation = "Read after Apply"
+            world = context.client.get_world()
+            if int(world.id) != world_id:
+                raise RuntimeError("The CARLA world changed. Synchronize the world first.")
+            values = parse_weather_to_dict(world.get_weather())
+            if int(context.client.get_world().id) != world_id:
+                raise RuntimeError("The CARLA world changed during the weather read.")
+        except (RuntimeError, AttributeError, TypeError, ValueError, OSError) as error:
+            database.weather_event_queue.put((world_id, generation, f"{operation}: {error}"))
+            return
+        with database.lock:
+            if (world_id, generation) != (database.world_id, database.world_generation):
+                return
+            database.actual_weather_data = values
+        database.weather_event_queue.put((world_id, generation, None))
 
     def _dispatch_remove_actor(self, _context, actor_id):
         if actor_id == self.movement_preview_actor_id:
@@ -869,10 +912,6 @@ class CarlaController(MovementRuntime, SimulationRuntime, ConfigurationRuntime):
             if cmd == "generate_map_preview":
                 self._generate_map_preview(world, data)
 
-            if cmd == "change_weather":
-                world = self.client.get_world()
-                world.set_weather(data)
-
             if cmd == "get_simulation_settings":
                 try:
                     current_settings = (
@@ -1033,18 +1072,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ConfigurationRuntime):
                     camera_bp.set_attribute("fov", "70")
                     camera_bp.set_attribute("sensor_tick", "0.1")
 
-                    camera_transform = carla.Transform(
-                        carla.Location(
-                            x=transform.location.x + 5,
-                            y=transform.location.y + 3,
-                            z=transform.location.z + 2
-                        ),
-                        carla.Rotation(
-                            pitch=-15.0,
-                            roll=0.0,
-                            yaw=220.0
-                        )
-                    )
+                    camera_transform = ghost_camera_transform(transform)
 
                     self.database.ghost_camera = self.client.get_world().spawn_actor(camera_bp, camera_transform)
 
@@ -1065,18 +1093,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ConfigurationRuntime):
                         ghost_actor.set_transform(transform)
                         camera = self.database.ghost_camera
                         if camera is not None:
-                            camera_transform = carla.Transform(
-                                carla.Location(
-                                    x=transform.location.x + 5,
-                                    y=transform.location.y + 3,
-                                    z=transform.location.z + 2
-                                ),
-                                carla.Rotation(
-                                    pitch=-15.0,
-                                    roll=0.0,
-                                    yaw=220.0
-                                )
-                            )
+                            camera_transform = ghost_camera_transform(transform)
                             camera.set_transform(camera_transform)
                         self.database.ghost_data = ghost_actor
                         self.database.ghost_camera = camera
@@ -1252,7 +1269,7 @@ class CarlaController(MovementRuntime, SimulationRuntime, ConfigurationRuntime):
                 warnings = []
                 sensor_id_map = {}
                 try:
-                    self._find_blueprint_checked(
+                    target_blueprint = self._find_blueprint_checked(
                         blueprint_library,
                         requested_blueprint_id,
                     )
@@ -1275,6 +1292,8 @@ class CarlaController(MovementRuntime, SimulationRuntime, ConfigurationRuntime):
                         )
                     )
 
+                    # Validate on the target blueprint before stopping controls or removing actors.
+                    BlueprintService.validate_replacement(target_blueprint, blueprint_attributes)
                     transform = old_actor.get_transform()
                     name = actor_info.user_name
                     preserved_metadata = {
@@ -2284,8 +2303,15 @@ class CarlaController(MovementRuntime, SimulationRuntime, ConfigurationRuntime):
     def change_weather(self, new_weather):
         if self._configuration_mutation_blocked("change weather"):
             return False
-        self.command_queue.put(("change_weather", new_weather))
-        return True
+        return self._queue_weather("change_weather", new_weather)
+
+    def refresh_weather(self):
+        return self._queue_weather("refresh_weather", None)
+
+    def _queue_weather(self, command, weather):
+        with self.database.lock:
+            request = (self.database.world_id, self.database.world_generation, weather)
+        return self.command_queue.put((command, request)) is not False
 
     def get_simulation_settings(self):
         self.command_queue.put(("get_simulation_settings", None))

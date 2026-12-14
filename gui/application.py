@@ -16,10 +16,12 @@ from utilities.map_names import resolve_available_map
 
 
 class Manager(tk.Tk):
+    wp01 = None
+
     def __init__(self):
         super().__init__()
 
-        self.title("CARLA Manager")
+        self.title("CARLA Simulator Manager")
         self.geometry("1180x950")
         self.minsize(1020, 680)
         self.configure(bg="#F7E7D3")
@@ -91,8 +93,8 @@ class Manager(tk.Tk):
         self.spectator_preview.poll_events()
         if self.spectator_preview.is_active():
             messagebox.showinfo(
-                "Spectator View",
-                "Wait for Spectator View to close before connecting again."
+                "Spectator Preview",
+                "Wait for Spectator Preview to close before connecting again."
             )
             return
 
@@ -572,6 +574,8 @@ class Manager(tk.Tk):
                     "- Still qualifying after Clear: "
                     f"{clear_report['remaining_after_clear']}"
                 )
+            for warning in clear_report.get("warnings") or []:
+                lines.append(f"- Clear warning: {warning}")
             for error in clear_report.get("errors") or []:
                 runtime_id = error.get("runtime_id")
                 target = (
@@ -1103,15 +1107,15 @@ class Manager(tk.Tk):
             )
         except ValueError as error:
             messagebox.showerror(
-                "Invalid Spectator View Settings",
+                "Invalid Spectator Preview Settings",
                 str(error)
             )
             return
         except Exception as error:
             self.update_spectator_state("Error")
             messagebox.showerror(
-                "Spectator View Error",
-                f"Could not start Spectator View:\n{error}"
+                "Spectator Preview Error",
+                f"Could not start Spectator Preview:\n{error}"
             )
             return
 
@@ -1206,8 +1210,8 @@ class Manager(tk.Tk):
                     not self.world_changing
                 ):
                     messagebox.showerror(
-                        "Spectator View Error",
-                        f"Spectator View stopped because of an error:\n{data}"
+                        "Spectator Preview Error",
+                        f"Spectator Preview stopped because of an error:\n{data}"
                     )
             elif status == "closed":
                 self.spectator_camera_id = None
@@ -1221,8 +1225,8 @@ class Manager(tk.Tk):
                         not self.world_changing
                     ):
                         messagebox.showerror(
-                            "Spectator View Error",
-                            f"Spectator View process exited with code {exit_code}."
+                            "Spectator Preview Error",
+                            f"Spectator Preview process exited with code {exit_code}."
                         )
                 elif reason != "error" or self.spectator_state != "Error":
                     self.update_spectator_state("Closed")
@@ -1235,8 +1239,8 @@ class Manager(tk.Tk):
                 else:
                     self.update_spectator_state("Error")
                     messagebox.showerror(
-                        "Spectator View Error",
-                        "Spectator View did not close in time and was terminated."
+                        "Spectator Preview Error",
+                        "Spectator Preview did not close in time and was terminated."
                     )
 
         if self.winfo_exists():
@@ -1274,6 +1278,8 @@ class Manager(tk.Tk):
         )
         if not confirmed:
             return False
+        if self.wp01 is not None:
+            self.wp01.map_start()
         self.world_changing = True
         self.main_view.main_view.connection_frame.set_sync_pending()
         self.main_view.simulation_control_frame.configuration_frame.set_connected(
@@ -1301,6 +1307,9 @@ class Manager(tk.Tk):
             self.update_spectator_state("Closed")
         else:
             self.update_spectator_state(self.spectator_state)
+
+        if self.wp01 is not None:
+            self.wp01.map_end()
 
     def finish_application_close(self):
         self.movement_control.poll()

@@ -1,6 +1,7 @@
+import csv
 import math
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
 import numpy as np
 from matplotlib import colormaps
@@ -229,6 +230,62 @@ class SensorValuesPreviewTop(tk.Toplevel):
         if event.widget is self and not self.closed:
             self.close()
 
+def obstacle_rows(events, sensor_tick=0.0, diagnostics=None):
+    """Group adjacent samples, allowing a frame gap only for one known sensor period."""
+    rows = []
+    previous_id = previous_frame = previous_time = None
+    for event in events:
+        frame, actor_id, actor_type, distance = event[:4]
+        timestamp = event[4] if len(event) > 4 else None
+        gap = frame - previous_frame if previous_frame is not None else None
+        elapsed = (timestamp - previous_time
+                   if timestamp is not None and previous_time is not None else None)
+        if previous_frame is None:
+            reason = "snapshot_start"
+        elif actor_id in (None, "-", "", 0):
+            reason = "unknown_actor"
+        elif actor_id != previous_id:
+            reason = "different_actor"
+        elif elapsed is not None and not 0 < elapsed <= 0.5:
+            reason = "time_outside_(0,0.5]"
+        elif gap == 1:
+            reason = "adjacent_frame"
+        elif gap <= 0:
+            reason = "repeated_or_older_frame"
+        elif elapsed is None:
+            reason = "gap_missing_timestamp"
+        elif not 0 < sensor_tick <= 0.5:
+            reason = "gap_no_usable_tick"
+        elif math.isclose(elapsed, sensor_tick, rel_tol=0.001, abs_tol=1e-6):
+            reason = "one_sensor_period"
+        else:
+            reason = "gap_period_mismatch"
+
+        joined = reason in ("adjacent_frame", "one_sensor_period")
+        if joined:
+            count += 1
+            rows[-1] = (f"{first}\u2013{frame}", actor_id, actor_type, count, distance)
+        else:
+            first, count = frame, 1
+            rows.append((str(frame), actor_id, actor_type, count, distance))
+        if diagnostics is not None:
+            diagnostics.append((frame, type(frame).__name__, actor_id, type(actor_id).__name__,
+                                actor_type, distance, timestamp, sensor_tick, gap, elapsed,
+                                len(rows), count, "join" if joined else "start", reason))
+        previous_id, previous_frame, previous_time = actor_id, frame, timestamp
+    return rows
+
+
+def write_obstacle_snapshot(file, events, sensor_tick):
+    diagnostics = []
+    obstacle_rows(events[-30:], sensor_tick, diagnostics)
+    writer = csv.writer(file)
+    writer.writerow(("frame", "frame_type", "actor_id", "id_type", "actor_type",
+                     "distance_display", "timestamp_s", "sensor_tick_s", "frame_gap",
+                     "elapsed_s", "group", "count", "decision", "reason"))
+    writer.writerows(diagnostics)
+
+
 class SensorEventsPreviewTop(tk.Toplevel):
     refresh_interval_ms = 100
 
@@ -239,6 +296,16 @@ class SensorEventsPreviewTop(tk.Toplevel):
         self.sensor_id = sensor_id
         self.on_close = on_close
         self.preview_buffer = SensorEventsPreviewBuffer(blueprint_id)
+        self.obstacle_tick = 0.0
+        if blueprint_id == "sensor.other.obstacle":
+            self.bind("<Control-Shift-O>", self._save_obstacle_snapshot)
+            with controller.database.lock:
+                info = controller.database.sensors_db.sensors_db.get(sensor_id)
+                if info is not None:
+                    try:
+                        self.obstacle_tick = float(info.attributes.get("sensor_tick", 0))
+                    except (TypeError, ValueError):
+                        pass
         self.refresh_job = None
         self.last_revision = -1
         self.closed = False
@@ -308,6 +375,22 @@ class SensorEventsPreviewTop(tk.Toplevel):
         )
         self._schedule_refresh()
 
+    def _save_obstacle_snapshot(self, event=None):
+        _, events, _, _ = self.preview_buffer.get_snapshot()
+        if not events:
+            messagebox.showinfo("Obstacle diagnostics", "No detections yet.", parent=self)
+            return
+        path = filedialog.asksaveasfilename(
+            parent=self, title="Save Obstacle diagnostics", defaultextension=".csv",
+            filetypes=[("CSV", "*.csv")],
+        )
+        if path:
+            try:
+                with open(path, "w", encoding="utf-8-sig", newline="") as file:
+                    write_obstacle_snapshot(file, events, self.obstacle_tick)
+            except OSError as error:
+                messagebox.showerror("Obstacle diagnostics", str(error), parent=self)
+
     def _get_columns(self, blueprint_id):
         if blueprint_id == "sensor.other.collision":
             return (
@@ -323,10 +406,11 @@ class SensorEventsPreviewTop(tk.Toplevel):
             )
         if blueprint_id == "sensor.other.obstacle":
             return (
-                ("Frame", "Frame", 90),
+                ("Frame", "Frames", 130),
                 ("Actor ID", "Actor ID", 90),
-                ("Actor Type", "Actor Type", 300),
-                ("Distance", "Distance", 130)
+                ("Actor Type", "Actor Type", 260),
+                ("Count", "Count", 80),
+                ("Distance", "Last distance", 130)
             )
         return (
             ("Frame", "Frame", 90),
@@ -355,11 +439,17 @@ class SensorEventsPreviewTop(tk.Toplevel):
             self.last_revision = revision
             for item in self.tree.get_children():
                 self.tree.delete(item)
-            for event in events:
+            rows = (obstacle_rows(events, self.obstacle_tick)
+                    if self.preview_buffer.blueprint_id == "sensor.other.obstacle"
+                    else events)
+            for event in rows:
                 self.tree.insert("", "end", values=event)
             if events:
                 self.tree.yview_moveto(1.0)
-                self.status_var.set(f"Showing the last {len(events)} event(s).")
+                if self.preview_buffer.blueprint_id == "sensor.other.obstacle":
+                    self.status_var.set(f"{len(events)} detections in {len(rows)} groups.")
+                else:
+                    self.status_var.set(f"Showing the last {len(events)} event(s).")
         elif not started:
             self.status_var.set("Starting preview...")
         elif not events:

@@ -293,7 +293,8 @@ class SensorEventsPreviewBuffer:
                 data.frame,
                 actor.id if actor is not None else "-",
                 actor.type_id if actor is not None else "Unknown",
-                f"{data.distance:.3f} m"
+                f"{data.distance:.3f} m",
+                getattr(data, "timestamp", None),
             )]
 
         rows = []

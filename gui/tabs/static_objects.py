@@ -1,9 +1,10 @@
+from gui.formatting import FloatField, rotation_text, coordinates, spawn_label
 import tkinter as tk
 from tkinter import messagebox, ttk
 
 import carla
 
-from gui.widgets.actor_preview import ActorPreviewFrame, GhostPreview
+from gui.widgets.actor_preview import ActorPreviewFrame, GhostPreview, preview_spinbox
 from gui.widgets.actor_common import (
     clear_tree,
     find_tree_item_by_runtime_id,
@@ -54,12 +55,12 @@ class CustomStaticObjectFrame(tk.Frame):
     def _static_object_variables_definition(self):
         self.actor_name_var = tk.StringVar(value="Ghost Static Object")
         first_spawn_point = self.database.available_spawn_points[0] if self.database.available_spawn_points else None
-        self.x_position_var = tk.DoubleVar(value=first_spawn_point.location.x if first_spawn_point else 0)
-        self.y_position_var = tk.DoubleVar(value=first_spawn_point.location.y if first_spawn_point else 0)
-        self.z_position_var = tk.DoubleVar(value=first_spawn_point.location.z if first_spawn_point else 0)
-        self.yaw_position_var = tk.DoubleVar(value=first_spawn_point.rotation.yaw if first_spawn_point else 0)
-        self.pitch_position_var = tk.DoubleVar(value=first_spawn_point.rotation.pitch if first_spawn_point else 0)
-        self.roll_position_var = tk.DoubleVar(value=first_spawn_point.rotation.roll if first_spawn_point else 0)
+        self.x_position_var = FloatField(value=first_spawn_point.location.x if first_spawn_point else 0)
+        self.y_position_var = FloatField(value=first_spawn_point.location.y if first_spawn_point else 0)
+        self.z_position_var = FloatField(value=first_spawn_point.location.z if first_spawn_point else 0)
+        self.yaw_position_var = FloatField(value=first_spawn_point.rotation.yaw if first_spawn_point else 0)
+        self.pitch_position_var = FloatField(value=first_spawn_point.rotation.pitch if first_spawn_point else 0)
+        self.roll_position_var = FloatField(value=first_spawn_point.rotation.roll if first_spawn_point else 0)
         self.selected_spawn_point = tk.StringVar()
         self.choose_model = tk.StringVar()
         self.actor_model = {}
@@ -125,10 +126,10 @@ class CustomStaticObjectFrame(tk.Frame):
         ).grid(row=5, column=0, sticky="w", pady=(14, 6))
 
         self.available_spawn_points = [
-            f"{index}: {point}" for index, point in enumerate(self.database.available_spawn_points)
+            spawn_label(index, point) for index, point in enumerate(self.database.available_spawn_points)
         ]
         self.combobox_spawn_points = ttk.Combobox(
-            heading_frame, textvariable=self.selected_spawn_point, state="readonly"
+            heading_frame, textvariable=self.selected_spawn_point, width=48, state="readonly"
         )
         self.combobox_spawn_points["values"] = self.available_spawn_points
         if self.available_spawn_points:
@@ -193,7 +194,7 @@ class CustomStaticObjectFrame(tk.Frame):
         for index, (label, variable) in enumerate(position_fields):
             row = 1 + index * 2
             ttk.Label(position_frame, text=label, background=self.default_color).grid(row=row, column=0, sticky="nw")
-            tk.Spinbox(position_frame, from_=-1e9, to=1e9, increment=0.01, textvariable=variable).grid(
+            preview_spinbox(position_frame, self, self.actor_preview, variable).grid(
                 row=row + 1, column=0
             )
 
@@ -208,7 +209,7 @@ class CustomStaticObjectFrame(tk.Frame):
         for index, (label, variable) in enumerate(rotation_fields):
             row = 1 + index * 2
             ttk.Label(rotation_frame, text=label, background=self.default_color).grid(row=row, column=0, sticky="nw")
-            tk.Spinbox(rotation_frame, from_=-1e9, to=1e9, increment=0.01, textvariable=variable).grid(
+            preview_spinbox(rotation_frame, self, self.actor_preview, variable).grid(
                 row=row + 1, column=0
             )
 
@@ -238,8 +239,8 @@ class CustomStaticObjectFrame(tk.Frame):
         actor_id = self.actor_table.tree.item(selected_actor)["values"][1]
         self.controller.carla.set_actor_transform(transform, actor_id)
         values = list(self.actor_table.tree.item(selected_actor)["values"])
-        values[3] = f"({transform.location.x:.2f}, {transform.location.y:.2f}, {transform.location.z:.2f})"
-        values[4] = f"({transform.rotation.pitch:.2f}, {transform.rotation.yaw:.2f}, {transform.rotation.roll:.2f})"
+        values[3] = f"({transform.location.x:.3f}, {transform.location.y:.3f}, {transform.location.z:.3f})"
+        values[4] = rotation_text(transform.rotation)
         self.actor_table.tree.item(selected_actor, values=values)
 
     def change_model(self, event=None):
@@ -252,6 +253,14 @@ class CustomStaticObjectFrame(tk.Frame):
             return
         models = filter_carla_id_by_type("static", selected_class, self.database.blueprint_lib)
         blueprint_id = models[selected_model]
+        if not messagebox.askyesno(
+            "Replace static object model",
+            "The current static object and any attached sensors "
+            "will be removed. If the replacement cannot be spawned, the original "
+            "static object may be lost. Save the world configuration before continuing. Continue?",
+            parent=self,
+        ):
+            return
         actor_id = self.actor_table.tree.item(selected_actor)["values"][1]
         self.database.spawned_actor_id = None
         self.controller.carla.change_actor_model(blueprint_id, actor_id)
@@ -280,7 +289,7 @@ class CustomStaticObjectFrame(tk.Frame):
 
     def update_spawn_point(self):
         self.available_spawn_points = [
-            f"{index}: {point}" for index, point in enumerate(self.database.available_spawn_points)
+            spawn_label(index, point) for index, point in enumerate(self.database.available_spawn_points)
         ]
         self.combobox_spawn_points["values"] = self.available_spawn_points
         if self.available_spawn_points:
@@ -320,11 +329,9 @@ class CustomStaticObjectFrame(tk.Frame):
             "carla_id": None,
             "type_id": self.choose_model.get(),
             "location": (
-                f"{transform.location.x:.2f}, {transform.location.y:.2f}, {transform.location.z:.2f}"
+                f"{transform.location.x:.3f}, {transform.location.y:.3f}, {transform.location.z:.3f}"
             ),
-            "rotation": (
-                f"{transform.rotation.pitch:.2f}, {transform.rotation.yaw:.2f}, {transform.rotation.roll:.2f}"
-            ),
+            "rotation": rotation_text(transform.rotation),
             "sensors": "",
             "status": "Managed",
         }
@@ -420,14 +427,17 @@ class CustomStaticObjectFrame(tk.Frame):
         values = self.actor_table.tree.item(selected_actor)["values"]
         self.actor_name_var.set(values[0])
         self.choose_model.set(values[2])
-        location = [float(value) for value in str(values[3]).strip("{()}").split(",")]
-        rotation = [float(value) for value in str(values[4]).strip("{()}").split(",")]
-        self.x_position_var.set(location[0])
-        self.y_position_var.set(location[1])
-        self.z_position_var.set(location[2])
-        self.pitch_position_var.set(rotation[0])
-        self.yaw_position_var.set(rotation[1])
-        self.roll_position_var.set(rotation[2])
+        actor = self.database.actors_db.actors_db.get(values[1])
+        if actor is None or actor.transform is None:
+            return
+        transform = actor.transform
+        x, y, z, yaw, pitch, roll = return_data_from_transform(transform)
+        self.x_position_var.set(x)
+        self.y_position_var.set(y)
+        self.z_position_var.set(z)
+        self.pitch_position_var.set(pitch)
+        self.yaw_position_var.set(yaw)
+        self.roll_position_var.set(roll)
 
 
 class StaticObjectTable(ttk.Frame):
@@ -439,7 +449,7 @@ class StaticObjectTable(ttk.Frame):
         ttk.Label(self, text="Static Objects", style="TLabel", font=("Arial", 18, "bold")).pack(
             pady=(10, 8), fill="x"
         )
-        columns = ("Object Name", "ID", "Model", "Location", "Rotation", "Sensors", "Status")
+        columns = ("Object Name", "ID", "Model", "Location", "Rotation", "Sensors", "Ownership")
         self.tree = ttk.Treeview(self, columns=columns, show="headings", height=18, style="Treeview")
         for column in columns:
             self.tree.heading(column, text="Type ID" if column == "Model" else column)
@@ -449,7 +459,7 @@ class StaticObjectTable(ttk.Frame):
         self.tree.column("Location", width=170, minwidth=140, anchor="center")
         self.tree.column("Rotation", width=170, minwidth=140, anchor="center")
         self.tree.column("Sensors", width=80, minwidth=80, anchor="center")
-        self.tree.column("Status", width=80, minwidth=80, anchor="center")
+        self.tree.column("Ownership", width=80, minwidth=80, anchor="center")
         scrollbar = ttk.Scrollbar(self, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scrollbar.set)
         self.tree.pack(side="left", fill="both", expand=True)
@@ -503,8 +513,8 @@ class StaticObjectTable(ttk.Frame):
                 actor_info["name"],
                 actor_info["carla_id"],
                 actor_info["type_id"],
-                f"({actor_info['location']})",
-                f"({actor_info['rotation']})",
+                coordinates(actor_info['location']),
+                coordinates(actor_info['rotation']),
                 actor_sensor_status(self.database, actor_info["carla_id"]),
                 actor_info.get("status", actor_info.get("is_active", "Unknown")),
             ),
@@ -524,8 +534,8 @@ class StaticObjectTable(ttk.Frame):
                     actor_info["name"],
                     actor_id,
                     actor_info["type_id"],
-                    f"({actor_info['location']})",
-                    f"({actor_info['rotation']})",
+                    coordinates(actor_info['location']),
+                    coordinates(actor_info['rotation']),
                     actor_sensor_status(self.database, actor_id),
                     actor_info.get("status", actor_info.get("is_active", "Unknown")),
                 ),
@@ -542,13 +552,11 @@ class StaticObjectTable(ttk.Frame):
                         "carla_id": actor_info.carla_id,
                         "type_id": actor_info.type_id,
                         "location": (
-                            f"{location.x:.2f}, {location.y:.2f}, {location.z:.2f}"
+                            (location.x, location.y, location.z)
                             if location is not None else "Unknown"
                         ),
                         "rotation": (
-                            f"{transform.rotation.pitch:.2f}, "
-                            f"{transform.rotation.yaw:.2f}, "
-                            f"{transform.rotation.roll:.2f}"
+                            rotation_text(transform.rotation)
                             if transform is not None else "Unknown"
                         ),
                         "sensors": "",

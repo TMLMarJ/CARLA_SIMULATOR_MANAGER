@@ -1,9 +1,44 @@
+import math
+from tkinter import ttk
+
 import carla
 import tkinter as tk
 import threading
 import uuid
 from PIL import Image, ImageTk
 import numpy as np
+
+
+def preview_spinbox(parent, frame, preview, variable):
+    """Commit valid edits only. Step the source number, not its rounded display."""
+    box = ttk.Spinbox(parent, from_=-1e9, to=1e9, increment=0.01, textvariable=variable)
+
+    def commit(event=None):
+        if preview.enabled and frame.controller.active_preview_frame is frame:
+            try:
+                transform = frame._current_transform()
+            except (ValueError, OverflowError):
+                return
+            preview.set_transform(transform)
+
+    def step(direction):
+        try:
+            current = variable.get()
+        except (tk.TclError, ValueError):
+            return "break"
+        if math.isfinite(current):
+            value = current + direction * float(box["increment"])
+            variable.set(min(float(box["to"]), max(float(box["from"]), value)))
+            commit()
+        return "break"
+
+    box.bind("<<Increment>>", lambda event: step(1))
+    box.bind("<<Decrement>>", lambda event: step(-1))
+    box.bind("<Return>", commit)
+    box.bind("<KP_Enter>", commit)
+    box.bind("<FocusOut>", commit)
+    return box
+
 
 class GhostPreview:
     def __init__(self, database, controller):
