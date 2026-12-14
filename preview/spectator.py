@@ -408,7 +408,7 @@ def run_spectator_preview(host, port, config, stop_event, event_queue):
                         break
                     if not camera.is_alive:
                         raise RuntimeError(
-                            "The Spectator View RGB camera no longer exists."
+                            "The Spectator Preview RGB camera no longer exists."
                         )
                     next_world_check = (
                         time.monotonic() + config["world_check_interval"]

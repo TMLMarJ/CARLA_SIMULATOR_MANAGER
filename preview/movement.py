@@ -356,7 +356,7 @@ def run_movement_preview(frame_queue, control_queue, telemetry_queue,
             pygame,
             (config["width"], config["height"]),
         )
-        pygame.display.set_caption("CARLA Movement Preview")
+        pygame.display.set_caption("Movement Preview")
         clock = pygame.time.Clock()
         smoother = ManualControlSmoother()
         window_focused = True

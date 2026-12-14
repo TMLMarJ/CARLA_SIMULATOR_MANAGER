@@ -117,7 +117,8 @@ class DomainServiceTests(unittest.TestCase):
         world.get_map.return_value.name = "/Game/Carla/Maps/Town01"
         client = mock.Mock()
         client.load_world.side_effect = RuntimeError("timeout")
-        client.get_world.return_value = world
+        world.id = 42
+        client.get_world.side_effect = [mock.Mock(id=41), world]
         shutdown_event = mock.Mock()
         shutdown_event.wait.return_value = False
 

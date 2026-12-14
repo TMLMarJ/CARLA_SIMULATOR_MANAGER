@@ -1,3 +1,4 @@
+from gui.formatting import FloatField, rotation_text, coordinates, spawn_label
 import tkinter as tk
 from tkinter import messagebox, ttk
 
@@ -12,7 +13,7 @@ from utilities.functions import (
     select_available_blueprint_id,
     wait_and_try,
 )
-from gui.widgets.actor_preview import ActorPreviewFrame, GhostPreview
+from gui.widgets.actor_preview import ActorPreviewFrame, GhostPreview, preview_spinbox
 from gui.widgets.actor_common import (
     clear_tree,
     find_tree_item_by_runtime_id,
@@ -66,12 +67,12 @@ class CustomPedestrianFrame(tk.Frame):
             "pitch": 0,
             "roll": 0,
         }
-        self.x_position_var = tk.DoubleVar(value=self.database.available_spawn_points[0].location.x if self.database.available_spawn_points else 0)
-        self.y_position_var = tk.DoubleVar(value=self.database.available_spawn_points[0].location.y if self.database.available_spawn_points else 0)
-        self.z_position_var = tk.DoubleVar(value=self.database.available_spawn_points[0].location.z if self.database.available_spawn_points else 0)
-        self.yaw_position_var = tk.DoubleVar(value=self.database.available_spawn_points[0].rotation.yaw if self.database.available_spawn_points else 0)
-        self.pitch_position_var = tk.DoubleVar(value=self.database.available_spawn_points[0].rotation.pitch if self.database.available_spawn_points else 0)
-        self.roll_position_var = tk.DoubleVar(value=self.database.available_spawn_points[0].rotation.roll if self.database.available_spawn_points else 0)
+        self.x_position_var = FloatField(value=self.database.available_spawn_points[0].location.x if self.database.available_spawn_points else 0)
+        self.y_position_var = FloatField(value=self.database.available_spawn_points[0].location.y if self.database.available_spawn_points else 0)
+        self.z_position_var = FloatField(value=self.database.available_spawn_points[0].location.z if self.database.available_spawn_points else 0)
+        self.yaw_position_var = FloatField(value=self.database.available_spawn_points[0].rotation.yaw if self.database.available_spawn_points else 0)
+        self.pitch_position_var = FloatField(value=self.database.available_spawn_points[0].rotation.pitch if self.database.available_spawn_points else 0)
+        self.roll_position_var = FloatField(value=self.database.available_spawn_points[0].rotation.roll if self.database.available_spawn_points else 0)
         self.selected_spawn_point = tk.StringVar()
 
         self.choose_model = tk.StringVar()
@@ -188,9 +189,9 @@ class CustomPedestrianFrame(tk.Frame):
         spawn_point_label = ttk.Label(heading_frame, text="Spawn Point", background=self.default_color, font=("Arial", 14, "bold"))
         spawn_point_label.grid(row=4, column=0, columnspan=2, sticky="w", pady=(14, 6))
 
-        self.available_spawn_points = [f"{i}: {point}" for i, point in enumerate(self.database.available_spawn_points)]
+        self.available_spawn_points = [spawn_label(i, point) for i, point in enumerate(self.database.available_spawn_points)]
 
-        self.combobox_spawn_points = ttk.Combobox(heading_frame, textvariable=self.selected_spawn_point, state="readonly")
+        self.combobox_spawn_points = ttk.Combobox(heading_frame, textvariable=self.selected_spawn_point, width=48, state="readonly")
         self.combobox_spawn_points["values"] = self.available_spawn_points
         self.combobox_spawn_points.current(0)
         self.combobox_spawn_points.bind("<<ComboboxSelected>>", self._update_location_from_spawn_point)
@@ -213,20 +214,17 @@ class CustomPedestrianFrame(tk.Frame):
 
         x_label = ttk.Label(position_frame, text="X - position", background=self.default_color)
         x_label.grid(row=1, column=0, sticky="nw")
-        x_spinbox = tk.Spinbox(position_frame, from_=-1e9, to=1e9, increment=0.01,
-                                        textvariable=self.x_position_var)
+        x_spinbox = preview_spinbox(position_frame, self, self.actor_preview, self.x_position_var)
         x_spinbox.grid(row=2, column=0)
 
         y_label = ttk.Label(position_frame, text="Y - position", background=self.default_color)
         y_label.grid(row=3, column=0, sticky="nw")
-        y_spinbox = tk.Spinbox(position_frame, from_=-1e9, to=1e9, increment=0.01,
-                               textvariable=self.y_position_var)
+        y_spinbox = preview_spinbox(position_frame, self, self.actor_preview, self.y_position_var)
         y_spinbox.grid(row=4, column=0)
 
         z_label = ttk.Label(position_frame, text="Z - position", background=self.default_color)
         z_label.grid(row=5, column=0, sticky="nw")
-        z_spinbox = tk.Spinbox(position_frame, from_=-1e9, to=1e9, increment=0.01,
-                               textvariable=self.z_position_var)
+        z_spinbox = preview_spinbox(position_frame, self, self.actor_preview, self.z_position_var)
         z_spinbox.grid(row=6, column=0)
 
         rotation_frame = ttk.Frame(location_frame, style="new.TFrame")
@@ -238,20 +236,17 @@ class CustomPedestrianFrame(tk.Frame):
 
         yaw_label = ttk.Label(rotation_frame, text="Yaw", background=self.default_color)
         yaw_label.grid(row=1, column=0, sticky="nw")
-        yaw_spinbox = tk.Spinbox(rotation_frame, from_=-1e9, to=1e9, increment=0.01,
-                                 textvariable=self.yaw_position_var)
+        yaw_spinbox = preview_spinbox(rotation_frame, self, self.actor_preview, self.yaw_position_var)
         yaw_spinbox.grid(row=2, column=0)
 
         pitch_label = ttk.Label(rotation_frame, text="Pitch", background=self.default_color)
         pitch_label.grid(row=3, column=0, sticky="nw")
-        pitch_spinbox = tk.Spinbox(rotation_frame, from_=-1e9, to=1e9, increment=0.01,
-                                   textvariable=self.pitch_position_var)
+        pitch_spinbox = preview_spinbox(rotation_frame, self, self.actor_preview, self.pitch_position_var)
         pitch_spinbox.grid(row=4, column=0)
 
         roll_label = ttk.Label(rotation_frame, text="Roll", background=self.default_color)
         roll_label.grid(row=5, column=0, sticky="nw")
-        roll_spinbox = tk.Spinbox(rotation_frame, from_=-1e9, to=1e9,increment=0.01,
-                                  textvariable=self.roll_position_var)
+        roll_spinbox = preview_spinbox(rotation_frame, self, self.actor_preview, self.roll_position_var)
         roll_spinbox.grid(row=6, column=0)
 
         # ==================================== Table ===================================
@@ -316,8 +311,8 @@ class CustomPedestrianFrame(tk.Frame):
             self.actor_table.tree.item(selected_actor)["values"][0],
             self.actor_table.tree.item(selected_actor)["values"][1],
             self.actor_table.tree.item(selected_actor)["values"][2],
-            f"({transform.location.x:.2f}, {transform.location.y:.2f}, {transform.location.z:.2f})",
-            f"({transform.rotation.yaw:.2f}, {transform.rotation.pitch:.2f}, {transform.rotation.roll:.2f})",
+            f"({transform.location.x:.3f}, {transform.location.y:.3f}, {transform.location.z:.3f})",
+            rotation_text(transform.rotation),
             self.actor_table.tree.item(selected_actor)["values"][5],
             self.actor_table.tree.item(selected_actor)["values"][6]
         ))
@@ -343,6 +338,14 @@ class CustomPedestrianFrame(tk.Frame):
             )
         except ValueError as error:
             messagebox.showerror("Change Pedestrian Model", str(error))
+            return
+        if not messagebox.askyesno(
+            "Replace pedestrian model",
+            "Movement control will stop. The current pedestrian and any attached sensors "
+            "will be removed. If the replacement cannot be spawned, the original "
+            "pedestrian may be lost. Save the world configuration before continuing. Continue?",
+            parent=self,
+        ):
             return
         selected_actor_id = self.actor_table.tree.item(selected_actor)["values"][1]
         self.controller.close_movement_control_for_actor(
@@ -409,7 +412,7 @@ class CustomPedestrianFrame(tk.Frame):
 
     def _update_location_from_spawn_point(self, event):
         spawn_point_num = int(str(self.selected_spawn_point.get()).split(":")[0])
-        available_spawn_points = self.database.world.get_map().get_spawn_points()
+        available_spawn_points = self.database.available_spawn_points
         for i, spawn_point in enumerate(available_spawn_points):
             if i == spawn_point_num:
                 transform = spawn_point
@@ -430,7 +433,7 @@ class CustomPedestrianFrame(tk.Frame):
             self.actor_preview.set_transform(transform)
 
     def update_spawn_point(self):
-        self.combobox_spawn_points["values"] = [f"{i}:{point}" for i, point in enumerate(self.database.available_spawn_points)]
+        self.combobox_spawn_points["values"] = [spawn_label(i, point) for i, point in enumerate(self.database.available_spawn_points)]
         if self.database.available_spawn_points:
             self.combobox_spawn_points.current(0)
         else:
@@ -482,8 +485,8 @@ class CustomPedestrianFrame(tk.Frame):
             "name": actor_name,
             "carla_id": None,
             "type_id": self._selected_blueprint_id(),
-            "location": f"{x_pos:.2f}, {y_pos:.2f}, {z_pos:.2f}",
-            "rotation": f"{pitch_pos:.2f}, {yaw_pos:.2f}, {roll_pos:.2f}",
+            "location": f"{x_pos:.3f}, {y_pos:.3f}, {z_pos:.3f}",
+            "rotation": f"{pitch_pos:.3f}, {yaw_pos:.3f}, {roll_pos:.3f}",
             "sensors": "",  # TODO: Implement sensor information retrieval when the sensor management is implemented
             "status": "Managed",
         }
@@ -619,12 +622,12 @@ class CustomPedestrianFrame(tk.Frame):
             actor_data = self.actor_table.tree.item(selected_actor)["values"]
             self.actor_name_var.set(actor_data[0])
             self.choose_model.set(actor_data[2])
-            x_location = float(actor_data[3].strip("{()}").split(",")[0])
-            y_location = float(actor_data[3].strip("{()}").split(",")[1])
-            z_location = float(actor_data[3].strip("{()}").split(",")[2])
-            yaw_rotation = float(actor_data[4].strip("{()}").split(",")[1])
-            pitch_rotation = float(actor_data[4].strip("{()}").split(",")[0])
-            roll_rotation = float(actor_data[4].strip("{()}").split(",")[2])
+            actor = self.database.actors_db.actors_db.get(actor_data[1])
+            if actor is None or actor.transform is None:
+                return
+            transform = actor.transform
+            (x_location, y_location, z_location, yaw_rotation,
+             pitch_rotation, roll_rotation) = return_data_from_transform(transform)
             self.x_position_var.set(x_location)
             self.y_position_var.set(y_location)
             self.z_position_var.set(z_location)
@@ -662,7 +665,7 @@ class ActorTable(ttk.Frame):
             "Location",
             "Rotation",
             "Sensors",
-            "Status"
+            "Ownership"
         )
 
         self.tree = ttk.Treeview(
@@ -679,7 +682,7 @@ class ActorTable(ttk.Frame):
         self.tree.heading("Location", text="Location")
         self.tree.heading("Rotation", text="Rotation")
         self.tree.heading("Sensors", text="Sensors")
-        self.tree.heading("Status", text="Status")
+        self.tree.heading("Ownership", text="Ownership")
 
         self.tree.column("Pedestrian Name", width=240, minwidth=180, anchor="center")
         self.tree.column("ID", width=40, minwidth=40, anchor="center")
@@ -687,7 +690,7 @@ class ActorTable(ttk.Frame):
         self.tree.column("Location", width=170, minwidth=140, anchor="center")
         self.tree.column("Rotation", width=170, minwidth=140, anchor="center")
         self.tree.column("Sensors", width=80, minwidth=120, anchor="center")
-        self.tree.column("Status", width=80, minwidth=120, anchor="center")
+        self.tree.column("Ownership", width=80, minwidth=120, anchor="center")
 
         scrollbar = ttk.Scrollbar(self, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scrollbar.set)
@@ -754,8 +757,8 @@ class ActorTable(ttk.Frame):
         name = actor_info["name"]
         actor_id = actor_info["carla_id"]
         model = actor_info["type_id"]
-        location = f"({actor_info['location']})"
-        rotation = f"({actor_info['rotation']})"
+        location = coordinates(actor_info['location'])
+        rotation = coordinates(actor_info['rotation'])
         sensors = actor_sensor_status(self.database, actor_id)
         status = actor_info.get("status", actor_info.get("is_active", "Unknown"))
         self.tree.insert("", "end", values=(name, actor_id, model, location, rotation, sensors, status))
@@ -770,8 +773,8 @@ class ActorTable(ttk.Frame):
         if item is not None:
             name = actor_info["name"]
             model = actor_info["type_id"]
-            location = f"({actor_info['location']})",
-            rotation = f"({actor_info['rotation']})",
+            location = coordinates(actor_info['location'])
+            rotation = coordinates(actor_info['rotation'])
             sensors = actor_sensor_status(self.database, actor_id)
             status = actor_info.get("status", actor_info.get("is_active", "Unknown"))
             self.tree.item(item, values=(name, actor_id, model, location, rotation, sensors, status))
@@ -786,13 +789,11 @@ class ActorTable(ttk.Frame):
                     "carla_id": actor_info.carla_id,
                     "type_id": actor_info.type_id,
                     "location": (
-                        f"({location.x:.2f}, {location.y:.2f}, {location.z:.2f})"
+                        (location.x, location.y, location.z)
                         if location is not None else "Unknown"
                     ),
                     "rotation": (
-                        f"({transform.rotation.pitch:.2f}, "
-                        f"{transform.rotation.yaw:.2f}, "
-                        f"{transform.rotation.roll:.2f})"
+                        rotation_text(transform.rotation)
                         if transform is not None else "Unknown"
                     ),
                     "sensors": "",  # TODO: Implement sensor information retrieval when the sensor management is implemented

@@ -1,3 +1,4 @@
+from gui.formatting import FloatField, spawn_label
 import math
 import tkinter as tk
 
@@ -41,12 +42,12 @@ class ChangeTransformTop(tk.Toplevel):
         self.subtle_color = "#E7B36C"
         self.configure(bg=self.default_color)
         self.selected_spawn_point = tk.StringVar()
-        self.location_x = tk.DoubleVar(value=current_transform.location.x)
-        self.location_y = tk.DoubleVar(value=current_transform.location.y)
-        self.location_z = tk.DoubleVar(value=current_transform.location.z)
-        self.rotation_yaw = tk.DoubleVar(value=current_transform.rotation.yaw)
-        self.rotation_pitch = tk.DoubleVar(value=current_transform.rotation.pitch)
-        self.rotation_roll = tk.DoubleVar(value=current_transform.rotation.roll)
+        self.location_x = FloatField(value=current_transform.location.x)
+        self.location_y = FloatField(value=current_transform.location.y)
+        self.location_z = FloatField(value=current_transform.location.z)
+        self.rotation_yaw = FloatField(value=current_transform.rotation.yaw)
+        self.rotation_pitch = FloatField(value=current_transform.rotation.pitch)
+        self.rotation_roll = FloatField(value=current_transform.rotation.roll)
 
         self._create_widgets()
 
@@ -67,10 +68,10 @@ class ChangeTransformTop(tk.Toplevel):
                                       font=("Arial", 10, "bold"))
         spawn_point_label.grid(row=0, column=0, columnspan=2, sticky="w", pady=(14, 6))
 
-        self.available_spawn_points_str = [f"{i}: {point}" for i, point in enumerate(self.available_spawn_points)]
+        self.available_spawn_points_str = [spawn_label(i, point) for i, point in enumerate(self.available_spawn_points)]
 
         self.combobox_spawn_points = ttk.Combobox(spawn_points_frame, textvariable=self.selected_spawn_point,
-                                                  state="readonly")
+                                                  width=48, state="readonly")
         self.combobox_spawn_points["values"] = self.available_spawn_points_str
         self.combobox_spawn_points.current(0)
         self.combobox_spawn_points.bind("<<ComboboxSelected>>", self._update_location_from_spawn_point)
@@ -85,19 +86,19 @@ class ChangeTransformTop(tk.Toplevel):
 
         x_label = ttk.Label(position_frame, text="X - position", background=self.default_color)
         x_label.grid(row=1, column=0, sticky="nw")
-        x_spinbox = tk.Spinbox(position_frame, from_=-1e9, to=1e9, increment=0.01,
+        x_spinbox = ttk.Spinbox(position_frame, from_=-1e9, to=1e9, increment=0.01,
                                textvariable=self.location_x)
         x_spinbox.grid(row=2, column=0)
 
         y_label = ttk.Label(position_frame, text="Y - position", background=self.default_color)
         y_label.grid(row=3, column=0, sticky="nw")
-        y_spinbox = tk.Spinbox(position_frame, from_=-1e9, to=1e9, increment=0.01,
+        y_spinbox = ttk.Spinbox(position_frame, from_=-1e9, to=1e9, increment=0.01,
                                textvariable=self.location_y)
         y_spinbox.grid(row=4, column=0)
 
         z_label = ttk.Label(position_frame, text="Z - position", background=self.default_color)
         z_label.grid(row=5, column=0, sticky="nw")
-        z_spinbox = tk.Spinbox(position_frame, from_=-1e9, to=1e9, increment=0.01,
+        z_spinbox = ttk.Spinbox(position_frame, from_=-1e9, to=1e9, increment=0.01,
                                textvariable=self.location_z)
         z_spinbox.grid(row=6, column=0)
 
@@ -110,19 +111,19 @@ class ChangeTransformTop(tk.Toplevel):
 
         yaw_label = ttk.Label(rotation_frame, text="Yaw", background=self.default_color)
         yaw_label.grid(row=1, column=0, sticky="nw")
-        yaw_spinbox = tk.Spinbox(rotation_frame, from_=-1e9, to=1e9, increment=0.01,
+        yaw_spinbox = ttk.Spinbox(rotation_frame, from_=-1e9, to=1e9, increment=0.01,
                                  textvariable=self.rotation_yaw)
         yaw_spinbox.grid(row=2, column=0)
 
         pitch_label = ttk.Label(rotation_frame, text="Pitch", background=self.default_color)
         pitch_label.grid(row=3, column=0, sticky="nw")
-        pitch_spinbox = tk.Spinbox(rotation_frame, from_=-1e9, to=1e9, increment=0.01,
+        pitch_spinbox = ttk.Spinbox(rotation_frame, from_=-1e9, to=1e9, increment=0.01,
                                    textvariable=self.rotation_pitch)
         pitch_spinbox.grid(row=4, column=0)
 
         roll_label = ttk.Label(rotation_frame, text="Roll", background=self.default_color)
         roll_label.grid(row=5, column=0, sticky="nw")
-        roll_spinbox = tk.Spinbox(rotation_frame, from_=-1e9, to=1e9, increment=0.01,
+        roll_spinbox = ttk.Spinbox(rotation_frame, from_=-1e9, to=1e9, increment=0.01,
                                   textvariable=self.rotation_roll)
         roll_spinbox.grid(row=6, column=0)
 

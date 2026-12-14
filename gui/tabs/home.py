@@ -1,3 +1,4 @@
+from gui.formatting import FloatField
 import tkinter as tk
 from tkinter import messagebox, ttk
 
@@ -252,10 +253,10 @@ class SpectatorFrame(ttk.Frame):
         self.manager = manager
         self.status_var = tk.StringVar(value="Closed")
         self.resolution_var = tk.StringVar(value="1280x720")
-        self.fov_var = tk.DoubleVar(value=90.0)
+        self.fov_var = FloatField(value=90.0)
         self.fps_var = tk.IntVar(value=60)
-        self.move_speed_var = tk.DoubleVar(value=10.0)
-        self.mouse_sensitivity_var = tk.DoubleVar(value=0.12)
+        self.move_speed_var = FloatField(value=10.0)
+        self.mouse_sensitivity_var = FloatField(value=0.12)
         self.setting_widgets = []
 
         self._create_widgets()
@@ -263,7 +264,7 @@ class SpectatorFrame(ttk.Frame):
     def _create_widgets(self):
         ttk.Label(
             self,
-            text="Spectator View"
+            text="Spectator Preview"
         ).pack(pady=10)
 
         status_frame = ttk.Frame(self)
@@ -368,7 +369,7 @@ class SpectatorFrame(ttk.Frame):
             move_speed = float(self.move_speed_var.get())
             mouse_sensitivity = float(self.mouse_sensitivity_var.get())
         except (tk.TclError, ValueError):
-            raise ValueError("Spectator View settings must contain valid numbers.")
+            raise ValueError("Spectator Preview settings must contain valid numbers.")
 
         if (width, height) not in ((640, 480), (1280, 720), (1920, 1080)):
             raise ValueError("Select one of the available resolutions.")

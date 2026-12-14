@@ -340,6 +340,45 @@ class ConfigurationRestorationTests(unittest.TestCase):
         self.assertEqual([], world.spawn_log)
         self.assertTrue(any(error["stage"] == "clear" for error in result.report.errors))
 
+    def test_partial_clear_false_stops_before_spawn(self):
+        old = Actor(1, "vehicle.old", None)
+        blocked = Actor(2, "vehicle.old", None)
+        blocked.destroy = lambda: False
+        world = World(1, "Town03", library(), [old, blocked])
+        self.cleaner.DESTROY_CONFIRM_TIMEOUT = 0
+        result = self.execute(self.prepare(valid_document(), world), world)
+        self.assertEqual("partial_success", result.report.clear_report["status"])
+        self.assertEqual("failed", result.report.status)
+        self.assertEqual([], world.spawn_log)
+        self.assertTrue(blocked.is_alive)
+        self.assertFalse(old.is_alive)
+
+    def test_new_actor_during_clear_is_reported_and_preserved(self):
+        old = Actor(1, "vehicle.old", None)
+        world = World(1, "Town03", library(), [old])
+        late = Actor(99, "vehicle.late", world)
+
+        def destroy():
+            old.is_alive = False
+            world.actors.append(late)
+            return True
+
+        old.destroy = destroy
+        result = self.execute(self.prepare(valid_document(), world), world)
+        self.assertEqual("failed", result.report.status)
+        self.assertTrue(late.is_alive)
+        self.assertEqual([], world.spawn_log)
+        self.assertIn("99", result.report.errors[0]["message"])
+
+    def test_spawn_failure_includes_episode_and_clear_status(self):
+        world = World(19, "Town03", library(), fail_blueprints={"vehicle.test"})
+        result = self.execute(self.prepare(valid_document(), world), world)
+        message = result.report.errors[0]["message"]
+        self.assertIn("spawn failed", message)
+        self.assertIn("episode=19", message)
+        self.assertIn("clear=success", message)
+        self.assertIn("requested_sync=False", message)
+
     def test_stale_episode_is_rejected_without_destruction(self):
         world = World(1, "Town03", library())
         actor = Actor(1, "vehicle.old", world)

@@ -80,7 +80,6 @@ class MovementRuntime:
     BASIC_AGENT_CONTROL_INTERVAL_SECONDS = 1.0 / 20.0
     MOVEMENT_TELEMETRY_INTERVAL_SECONDS = 0.1
     BASIC_AGENT_CURVATURE_SPAN_METERS = 6.0
-    BASIC_AGENT_CURVATURE_THRESHOLD = 0.01
     BASIC_AGENT_CURVE_LATERAL_ACCELERATION = 1.5
     BASIC_AGENT_CURVE_MIN_SPEED_KMH = 15.0
     BASIC_AGENT_UNCERTAIN_SPEED_KMH = 20.0
@@ -1206,7 +1205,7 @@ class MovementRuntime:
             side_b = cls._vehicle_xy_distance(current, following)
             side_c = cls._vehicle_xy_distance(previous, following)
             denominator = side_a * side_b * side_c
-            if denominator <= 1e-6:
+            if not math.isfinite(denominator) or denominator <= 1e-6:
                 profile[index] = min(
                     cruise_speed,
                     cls.BASIC_AGENT_UNCERTAIN_SPEED_KMH,
@@ -1219,11 +1218,14 @@ class MovementRuntime:
                 * (float(following.x) - float(previous.x))
             )
             curvature = 2.0 * cross / denominator
-            if curvature < cls.BASIC_AGENT_CURVATURE_THRESHOLD:
+            if not math.isfinite(curvature):
+                profile[index] = min(cruise_speed, cls.BASIC_AGENT_UNCERTAIN_SPEED_KMH)
                 continue
-            curve_speed = 3.6 * math.sqrt(
-                cls.BASIC_AGENT_CURVE_LATERAL_ACCELERATION / curvature
-            )
+            if curvature == 0.0:
+                continue
+            # Separate roots avoid overflow for very small positive curvature.
+            curve_speed = (3.6 * math.sqrt(cls.BASIC_AGENT_CURVE_LATERAL_ACCELERATION)
+                           / math.sqrt(curvature))
             profile[index] = min(
                 cruise_speed,
                 max(cls.BASIC_AGENT_CURVE_MIN_SPEED_KMH, curve_speed),

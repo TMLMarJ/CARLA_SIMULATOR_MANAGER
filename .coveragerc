@@ -1,0 +1,23 @@
+[run]
+branch = True
+source = .
+omit =
+    tests/*
+    .venv*/*
+    venvv15/*
+    */site-packages/*
+    */.idea/*
+
+[report]
+include =
+    app.py
+    core/*
+    gui/*
+    models/*
+    services/*
+    movement/*
+    simulation/*
+    world_configurations/*
+    preview/*
+    utilities/*
+precision = 2
